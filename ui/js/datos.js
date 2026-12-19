@@ -1,0 +1,239 @@
+// Pestaña Datos: gráficas, exportación a Excel con elección de campos e importación.
+import { D, acc, inv, $, $$, esc, on, toast, puede, modal, fecha, euros, ESTADOS, estado, cat, persona, proveedor, activo, nomPersona, extras, colorDe, norm, dialogo, iso8601 } from './core.js';
+
+let sub = null;
+const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+export function render(el) {
+  const subs = [...(puede('datos') ? [['graficas', '📊 Gráficas']] : []), ...(puede('exportar') ? [['exportar', '⬇️ Exportar a Excel']] : []), ...(puede('importar') ? [['importar', '⬆️ Importar desde Excel']] : [])];
+  if (!subs.find(s => s[0] === sub)) sub = subs[0]?.[0];
+  el.innerHTML = `<div class="cabecera"><div><h1>Datos</h1><div class="sub">Gráficas del inventario y Excel de entrada y salida</div></div></div>
+    <div class="tabs">${subs.map(([k, l]) => `<button class="tab ${k === sub ? 'on' : ''}" data-sub="${k}">${l}</button>`).join('')}</div><div id="dc"></div>`;
+  on(el, '[data-sub]', 'click', (e, b) => { sub = b.dataset.sub; acc.repintar(); });
+  ({ graficas, exportar, importar })[sub]?.($('#dc', el));
+}
+
+// ================= gráficas =================
+
+function barras(items, { fmt = (v) => v, total } = {}) {
+  const max = Math.max(1, ...items.map(i => i.v));
+  const tot = total ?? items.reduce((s, i) => s + i.v, 0);
+  return `<div class="barras">${items.map(i => `<div class="fila" ${i.ir ? `data-ir='${esc(JSON.stringify(i.ir))}' style="cursor:pointer"` : ''} data-tip="<b>${esc(i.l)}</b><br>${fmt(i.v)}${tot ? ` · ${Math.round(i.v / tot * 100)}%` : ''}">
+    <span class="lab">${i.ic ? `<span>${i.ic}</span>` : `<span class="dot" style="background:${i.c}"></span>`}${esc(i.l)}</span>
+    <div class="pista"><div class="rel" style="width:${i.v / max * 100}%;background:${i.c}"></div></div><span class="val">${fmt(i.v)}</span></div>`).join('')}</div>`;
+}
+
+function columnas(items, { fmt = (v) => v, color = '#257de0' } = {}) {
+  const max = Math.max(1, ...items.map(i => i.v));
+  return `<div class="columnas">${items.map(i => `<div class="col" data-tip="<b>${esc(i.l)}</b><br>${fmt(i.v)}"><span class="tv">${i.v ? fmt(i.v) : ''}</span><div class="r" style="height:${i.v / max * 100}%;background:${color}"></div></div>`).join('')}</div>
+    <div class="ejes">${items.map(i => `<div>${esc(i.l)}</div>`).join('')}</div>`;
+}
+
+/** Barra apilada por categoría con los estados (hueco de 2px entre tramos). */
+function apiladas(filas) {
+  const max = Math.max(1, ...filas.map(f => f.total));
+  const usados = ESTADOS.filter(e => filas.some(f => f.por[e.n]));
+  return `<div class="row wrap small" style="gap:12px;margin-bottom:10px">${usados.map(e => `<span class="row" style="gap:5px"><span class="dot" style="background:${e.c}"></span>${e.n}</span>`).join('')}</div>
+    <div class="barras">${filas.map(f => `<div class="fila"><span class="lab">${f.ic} ${esc(f.l)}</span><div class="pista" style="display:flex;gap:2px;width:${f.total / max * 100}%">
+    ${usados.filter(e => f.por[e.n]).map(e => `<div class="rel" data-ir='${esc(JSON.stringify({ estado: e.n, categoria: f.id }))}' style="cursor:pointer;flex:${f.por[e.n]};background:${e.c};border-radius:0" data-tip="<b>${esc(f.l)}</b> · ${e.n}<br>${f.por[e.n]} de ${f.total}"></div>`).join('')}</div><span class="val">${f.total}</span></div>`).join('')}</div>`;
+}
+
+function panel(titulo, cuerpo, tabla) {
+  return `<div class="panel"><div class="ph"><h3>${titulo}</h3>${tabla ? '<button class="btn sm right" data-vt>Ver tabla</button>' : ''}</div><div class="pb"><div class="vg">${cuerpo}</div>${tabla ? `<div class="vt hidden">${tabla}</div>` : ''}</div></div>`;
+}
+const tablaDe = (cab, filas) => `<table class="t"><thead><tr>${cab.map((c, i) => `<th class="sin ${i ? 'num' : ''}">${c}</th>`).join('')}</tr></thead><tbody>${filas.map(f => `<tr>${f.map((v, i) => `<td class="${i ? 'num' : ''}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+
+function ultimosMeses(n) {
+  const h = new Date(D.hoy + 'T12:00:00');
+  return Array.from({ length: n }, (_, i) => { const d = new Date(h.getFullYear(), h.getMonth() - (n - 1 - i), 1, 12); return { k: iso8601(d).slice(0, 7), l: MES[d.getMonth()] }; });
+}
+
+function graficas(c) {
+  const as = D.t.activos || [], ps = D.t.personas || [];
+  const activos = ps.filter(p => p.activo);
+  const conEquipo = new Set(as.map(a => a.persona_id).filter(Boolean));
+  const n = (f) => as.filter(f).length;
+  const venc = (D.t.prestamos || []).filter(p => p.estado === 'activo' && p.hasta < D.hoy).length;
+  const kpi = (l, v, col, s = '', ir = null) => `<div class="kpi ${ir ? 'click' : ''}" style="--k:${col}" ${ir ? `data-ir='${esc(JSON.stringify(ir))}'` : ''}><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+  const pct = (x) => as.length ? Math.round(x / as.length * 100) + '% del total' : '';
+  const porEstado = ESTADOS.map(e => ({ l: e.n, v: n(a => a.estado === e.n), c: e.c, ir: { estado: e.n } })).filter(i => i.v);
+  const cats = (D.t.categorias || []).map(k => ({ id: k.id, l: k.nombre, ic: k.icono || '📦', c: k.color || '#8b92a3', total: n(a => a.categoria_id === k.id), por: Object.fromEntries(ESTADOS.map(e => [e.n, n(a => a.categoria_id === k.id && a.estado === e.n)])) })).filter(x => x.total).sort((a, b) => b.total - a.total);
+  const dptos = new Map(); activos.forEach(p => { const d = p.departamento || 'Sin departamento'; dptos.set(d, (dptos.get(d) || 0) + 1); });
+  const porDpto = [...dptos.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([l, v]) => ({ l, v, c: '#00a888' }));
+  const meses = ultimosMeses(12);
+  const altas = meses.map(m => ({ l: m.l, v: as.filter(a => (a.fecha_alta || '').startsWith(m.k)).length }));
+  const gasto = meses.map(m => ({ l: m.l, v: as.filter(a => (a.fecha_compra || '').startsWith(m.k)).reduce((s, a) => s + (+a.precio || 0), 0) + (D.t.gastos || []).filter(g => (g.fecha || '').startsWith(m.k)).reduce((s, g) => s + (+g.importe || 0), 0) }));
+  const eqPorUsuario = activos.length ? (as.filter(a => a.persona_id && persona(a.persona_id)?.activo).length / activos.length).toFixed(1).replace('.', ',') : '0';
+
+  c.innerHTML = `<div class="kpis">
+    ${kpi('💻 Activos', as.length, '#2f5bd3', `${cats.length} tipos`)}
+    ${kpi('👤 En uso', n(a => a.estado === 'En uso'), estado('En uso').c, pct(n(a => a.estado === 'En uso')), { estado: 'En uso' })}
+    ${kpi('✅ Disponibles', n(a => a.estado === 'Disponible'), estado('Disponible').c, pct(n(a => a.estado === 'Disponible')), { estado: 'Disponible' })}
+    ${kpi('🔁 En préstamo', n(a => a.estado === 'Préstamo'), estado('Préstamo').c, venc ? `${venc} vencidos` : '', { estado: 'Préstamo' })}
+    ${kpi('⚠️ Estropeados', n(a => a.estado === 'Estropeado'), estado('Estropeado').c, `${n(a => a.estado === 'Reparación')} en reparación`, { estado: 'Estropeado' })}
+    ${kpi('👥 Usuarios activos', activos.length, '#00a888', `${ps.length - activos.length} de baja`)}
+    ${kpi('📭 Sin equipo', activos.filter(p => !conEquipo.has(p.id)).length, '#8b92a3', `${eqPorUsuario} equipos por usuario`)}
+    ${puede('finanzas') ? kpi('💶 Valor del inventario', euros(as.filter(a => !['Punto limpio', 'Extraviado'].includes(a.estado)).reduce((s, a) => s + (+a.precio || 0), 0)).replace(/,\d\d/, ''), '#d28e05', 'precio de compra') : ''}
+    </div>
+    <div class="charts">
+      ${panel('Activos por estado', barras(porEstado), tablaDe(['Estado', 'Activos'], porEstado.map(i => [i.l, i.v])))}
+      ${panel('Estado de cada tipo de equipo', apiladas(cats), tablaDe(['Tipo', 'Total', ...ESTADOS.map(e => e.n)], cats.map(k => [k.l, k.total, ...ESTADOS.map(e => k.por[e.n])])))}
+      ${panel('Activos por tipo', barras(cats.map(k => ({ l: k.l, v: k.total, c: k.c, ic: k.ic, ir: { categoria: k.id } }))), tablaDe(['Tipo', 'Activos'], cats.map(k => [k.l, k.total])))}
+      ${panel('Usuarios activos por departamento', barras(porDpto), tablaDe(['Departamento', 'Usuarios'], porDpto.map(i => [i.l, i.v])))}
+      ${panel('Usuarios', barras([{ l: 'Con equipo asignado', v: activos.filter(p => conEquipo.has(p.id)).length, c: '#257de0' }, { l: 'Sin equipo', v: activos.filter(p => !conEquipo.has(p.id)).length, c: '#8b92a3' }, { l: 'Con acceso a la app', v: ps.filter(p => p.login).length, c: '#e24d8b' }, { l: 'De baja', v: ps.length - activos.length, c: '#c3c8d4' }], { total: 0 }))}
+      ${panel('Altas de activos (últimos 12 meses)', columnas(altas), tablaDe(['Mes', 'Altas'], altas.map(i => [i.l, i.v])))}
+      ${puede('finanzas') ? panel('Gasto en equipos y costes (últimos 12 meses)', columnas(gasto, { fmt: (v) => euros(v).replace(/,\d\d/, ''), color: '#f47230' }), tablaDe(['Mes', 'Gasto'], gasto.map(i => [i.l, euros(i.v)]))) : ''}
+    </div>`;
+  on(c, '[data-vt]', 'click', (e, b) => { const p = b.closest('.panel'); const t = p.querySelector('.vt').classList.toggle('hidden'); p.querySelector('.vg').classList.toggle('hidden', !t); b.textContent = t ? 'Ver tabla' : 'Ver gráfica'; });
+  on(c, '[data-ir]', 'click', (e, b) => acc.ir('activos', JSON.parse(b.dataset.ir)));
+}
+
+// ================= exportar =================
+
+const ext = (j) => extras(j).filter(x => x.v).map(x => `${x.l}: ${x.v}`).join('; ');
+function conjuntos() {
+  const fin = puede('finanzas');
+  const c = {
+    activos: { l: '💻 Activos', filas: () => D.t.activos || [], cols: [
+      ['codigo', 'Código'], ['nombre', 'Nombre'], ['cat', 'Tipo', a => cat(a.categoria_id).nombre], ['marca', 'Marca'], ['modelo', 'Modelo'], ['serial', 'Nº de serie'], ['estado', 'Estado'],
+      ['persona', 'Asignado a', a => nomPersona(persona(a.persona_id))], ['p_usuario', 'Usuario (dominio)', a => persona(a.persona_id)?.usuario], ['p_dpto', 'Departamento', a => persona(a.persona_id)?.departamento],
+      ['ubicacion', 'Ubicación'], ['fecha_alta', 'Fecha de alta', a => fecha(a.fecha_alta)], ['ticket', 'Ticket Freshdesk'],
+      ...(fin ? [['proveedor', 'Proveedor', a => proveedor(a.proveedor_id)?.nombre], ['fecha_compra', 'Fecha de compra', a => fecha(a.fecha_compra)], ['precio', 'Precio (€)'], ['garantia_hasta', 'Garantía hasta', a => fecha(a.garantia_hasta)]] : []),
+      ['notas', 'Notas'], ['extras', 'Campos extra', a => ext(a.extras)]] },
+    personas: { l: '👥 Usuarios', filas: () => D.t.personas || [], cols: [
+      ['nombre', 'Nombre'], ['apellidos', 'Apellidos'], ['usuario', 'Usuario'], ['email', 'Correo'], ['telefono', 'Teléfono'], ['departamento', 'Departamento'], ['cargo', 'Cargo'], ['ubicacion', 'Ubicación'],
+      ['fecha_alta', 'Fecha de alta', p => fecha(p.fecha_alta)], ['fecha_baja', 'Fecha de baja', p => fecha(p.fecha_baja)], ['estado', 'Estado', p => p.activo ? 'Activo' : 'Baja'],
+      ['n_eq', 'Nº de equipos', p => (D.t.activos || []).filter(a => a.persona_id === p.id).length], ['eqs', 'Equipos', p => (D.t.activos || []).filter(a => a.persona_id === p.id).map(a => `${a.nombre}${a.serial ? ' (' + a.serial + ')' : ''}`).join('; ')],
+      ['acceso', 'Acceso a la app', p => p.login ? ({ superadmin: 'Súper Admin', admin: 'Admin' }[p.rol] || 'Personalizado') : ''], ['notas', 'Notas'], ['extras', 'Campos extra', p => ext(p.extras)]] },
+  };
+  if (D.t.prestamos) c.prestamos = { l: '🔁 Préstamos', filas: () => D.t.prestamos, cols: [['equipo', 'Equipo', p => activo(p.activo_id)?.nombre], ['serial', 'Nº de serie', p => activo(p.activo_id)?.serial], ['persona', 'Usuario', p => nomPersona(persona(p.persona_id))], ['desde', 'Desde', p => fecha(p.desde)], ['hasta', 'Hasta', p => fecha(p.hasta)], ['devuelto', 'Devuelto', p => fecha(p.devuelto)], ['estado', 'Estado', p => p.estado === 'activo' && p.hasta < D.hoy ? 'vencido' : p.estado], ['motivo', 'Motivo']] };
+  if (D.t.proveedores) c.proveedores = { l: '🏢 Proveedores', filas: () => D.t.proveedores, cols: [['nombre', 'Nombre'], ['cif', 'CIF'], ['contacto', 'Contacto'], ['email', 'Correo'], ['telefono', 'Teléfono'], ['web', 'Web'], ['n', 'Nº de equipos', p => (D.t.activos || []).filter(a => a.proveedor_id === p.id).length], ['tot', 'Total equipos (€)', p => (D.t.activos || []).filter(a => a.proveedor_id === p.id).reduce((s, a) => s + (+a.precio || 0), 0)], ['notas', 'Notas']] };
+  if (D.t.licencias) c.licencias = { l: '🔐 Licencias', filas: () => D.t.licencias, cols: [['nombre', 'Nombre'], ['proveedor', 'Proveedor', l => proveedor(l.proveedor_id)?.nombre], ['coste', 'Coste (€)'], ['periodo', 'Periodo', l => ({ mes: 'Mensual', 'año': 'Anual', unico: 'Único' }[l.periodo])], ['url', 'Web'], ['usuario', 'Usuario'], ['password', 'Contraseña', null, true], ['puestos', 'Puestos'], ['renovacion', 'Renovación', l => fecha(l.renovacion)], ['activa', 'Activa', l => l.activa ? 'Sí' : 'No'], ['notas', 'Notas']] };
+  if (D.t.gastos) c.gastos = { l: '🧾 Costes', filas: () => D.t.gastos, cols: [['fecha', 'Fecha', g => fecha(g.fecha)], ['concepto', 'Concepto'], ['partida', 'Partida'], ['proveedor', 'Proveedor', g => proveedor(g.proveedor_id)?.nombre], ['factura', 'Factura'], ['importe', 'Importe (€)'], ['notas', 'Notas']] };
+  if (D.t.presupuestos) c.presupuestos = { l: '🎯 Presupuestos', filas: () => D.t.presupuestos, cols: [['anio', 'Año'], ['partida', 'Partida'], ['importe', 'Importe (€)'], ['notas', 'Notas']] };
+  if (puede('historico')) c.historico = { l: '🕘 Histórico', filas: null, cols: [['fecha', 'Fecha'], ['operador', 'Quién'], ['entidad', 'Sobre'], ['accion', 'Acción'], ['detalle', 'Detalle']] };
+  return c;
+}
+
+const EX = { marcados: new Set(['activos']), cols: {}, ver: 'activos', est: '', cat: '' };
+
+function exportar(c) {
+  const cs = conjuntos();
+  for (const [k, v] of Object.entries(cs)) if (!EX.cols[k]) EX.cols[k] = new Set(v.cols.filter(x => !x[3]).map(x => x[0]));
+  if (!cs[EX.ver]) EX.ver = 'activos';
+  c.innerHTML = `<div style="display:grid;grid-template-columns:300px 1fr;gap:16px;align-items:start">
+    <div class="panel"><div class="ph"><h3>1 · ¿Qué quieres sacar?</h3></div><div class="pb lista">${Object.entries(cs).map(([k, v]) => `<div class="item click" data-ver="${k}" style="${EX.ver === k ? 'border-color:var(--primary);background:var(--primary-2)' : ''}"><input type="checkbox" data-mk="${k}" ${EX.marcados.has(k) ? 'checked' : ''} style="width:16px;height:16px"><b class="grow">${v.l}</b><span class="small muted">${v.filas ? v.filas().length : ''}</span></div>`).join('')}
+      <div class="row" style="margin-top:6px"><a data-todo="1">Todo</a> · <a data-todo="0">Nada</a></div></div></div>
+    <div class="panel"><div class="ph"><h3>2 · Campos de «${cs[EX.ver].l}»</h3><span class="right small"><a data-cols="1">Todos</a> · <a data-cols="0">Ninguno</a></span></div><div class="pb">
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px 16px">${cs[EX.ver].cols.map(([k, l, , sens]) => `<label class="check"><input type="checkbox" data-col="${k}" ${EX.cols[EX.ver].has(k) ? 'checked' : ''}> ${l}${sens ? ' 🔒' : ''}</label>`).join('')}</div>
+      ${EX.ver === 'activos' ? `<div class="row" style="margin-top:14px"><span class="small muted">Solo activos en estado</span><select id="ex-est" style="width:180px"><option value="">Todos</option>${ESTADOS.map(e => `<option ${EX.est === e.n ? 'selected' : ''}>${e.n}</option>`).join('')}</select><span class="small muted">de tipo</span><select id="ex-cat" style="width:200px"><option value="">Todos</option>${(D.t.categorias || []).map(k => `<option value="${k.id}" ${+EX.cat === k.id ? 'selected' : ''}>${k.icono} ${esc(k.nombre)}</option>`).join('')}</select></div>` : ''}
+      ${EX.ver === 'licencias' ? '<p class="small muted">🔒 La contraseña no se exporta salvo que marques su casilla.</p>' : ''}
+    </div></div></div>
+    <div class="row" style="margin-top:16px"><span class="muted">Cada conjunto marcado sale en su propia hoja del Excel.</span><button class="btn pri right" id="ex-ir">⬇️ Descargar Excel</button></div>`;
+  on(c, '[data-ver]', 'click', (e, b) => { if (e.target.matches('input')) return; EX.ver = b.dataset.ver; acc.repintar(); });
+  on(c, '[data-mk]', 'change', (e, i) => { i.checked ? EX.marcados.add(i.dataset.mk) : EX.marcados.delete(i.dataset.mk); });
+  on(c, '[data-todo]', 'click', (e, a) => { Object.keys(cs).forEach(k => a.dataset.todo === '1' ? EX.marcados.add(k) : EX.marcados.delete(k)); acc.repintar(); });
+  on(c, '[data-col]', 'change', (e, i) => { const s = EX.cols[EX.ver]; i.checked ? s.add(i.dataset.col) : s.delete(i.dataset.col); });
+  on(c, '[data-cols]', 'click', (e, a) => { EX.cols[EX.ver] = new Set(a.dataset.cols === '1' ? cs[EX.ver].cols.map(x => x[0]) : []); acc.repintar(); });
+  $('#ex-est', c)?.addEventListener('change', (e) => { EX.est = e.target.value; });
+  $('#ex-cat', c)?.addEventListener('change', (e) => { EX.cat = e.target.value; });
+  $('#ex-ir', c).onclick = async (ev) => {
+    if (!EX.marcados.size) return toast('Marca al menos un conjunto', 'error');
+    const ruta = await dialogo.save({ defaultPath: `Inventario ${D.hoy}.xlsx`, filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
+    if (!ruta) return;
+    ev.target.disabled = true;
+    try {
+      const hojas = [];
+      for (const k of Object.keys(cs).filter(k => EX.marcados.has(k))) {
+        const d = cs[k];
+        const cols = d.cols.filter(x => EX.cols[k].has(x[0]));
+        if (!cols.length) continue;
+        let filas = d.filas ? d.filas() : await inv('historico', { limite: 20000 });
+        if (k === 'activos') filas = filas.filter(a => (!EX.est || a.estado === EX.est) && (!EX.cat || a.categoria_id === +EX.cat));
+        hojas.push({ nombre: d.l.replace(/^\S+\s/, ''), cabeceras: cols.map(x => x[1]), filas: filas.map(f => cols.map(([key, , fn]) => { const v = fn ? fn(f) : f[key]; return v === undefined || v === '' ? null : v; })) });
+      }
+      if (!hojas.length) throw new Error('No hay ningún campo marcado');
+      await inv('exportar_excel', { ruta, hojas });
+      toast('Excel guardado');
+      modal({ titulo: 'Excel listo', ancho: 420, cuerpo: `<p style="margin:0">Guardado en <span class="mono">${esc(ruta)}</span></p>`, botones: [{ t: 'Cerrar' }, { t: 'Abrir', cls: 'pri', fn: () => inv('abrir_excel', { ruta }) }] });
+    } catch (e) { toast(e.message, 'error'); } finally { ev.target.disabled = false; }
+  };
+}
+
+// ================= importar =================
+
+const DESTINOS = {
+  activos: { l: 'Activos', campos: [
+    ['nombre', 'Nombre', ['nombre', 'dispositivo', 'equipo', 'nombre disp', 'descripcion']], ['categoria', 'Tipo / categoría', ['tipo', 'categoria']], ['marca', 'Marca', ['marca', 'fabricante']], ['modelo', 'Modelo', ['modelo']],
+    ['serial', 'Nº de serie', ['s/n', 'sn', 'serial', 'numero de serie', 'n serie', 'serie']], ['codigo', 'Código', ['codigo', 'etiqueta', 'asset tag']], ['estado', 'Estado', ['estado']],
+    ['persona', 'Asignado a (nombre, usuario o correo)', ['asignado', 'asignado a', 'usuario', 'persona', 'empleado']], ['ubicacion', 'Ubicación', ['ubicacion', 'sede', 'oficina']], ['fecha_alta', 'Fecha de alta', ['fecha alta', 'alta', 'fecha de alta']],
+    ['ticket', 'Ticket Freshdesk', ['ticket', 'freshdesk']], ['proveedor', 'Proveedor', ['proveedor']], ['fecha_compra', 'Fecha de compra', ['fecha compra', 'fecha de compra', 'compra']], ['precio', 'Precio', ['precio', 'importe', 'coste']],
+    ['garantia_hasta', 'Garantía hasta', ['garantia']], ['notas', 'Notas', ['notas', 'observaciones', 'comentarios']]] },
+  personas: { l: 'Usuarios', campos: [
+    ['nombre', 'Nombre', ['nombre']], ['apellidos', 'Apellidos', ['apellidos', 'apellido']], ['usuario', 'Usuario', ['usuario', 'login', 'nombre usuario', 'samaccountname']], ['email', 'Correo', ['correo', 'email', 'e-mail', 'mail']],
+    ['telefono', 'Teléfono', ['telefono', 'movil', 'extension']], ['departamento', 'Departamento', ['departamento', 'dpto', 'area']], ['cargo', 'Cargo', ['cargo', 'puesto']], ['ubicacion', 'Ubicación', ['ubicacion', 'sede']],
+    ['fecha_alta', 'Fecha de alta', ['fecha alta', 'alta']], ['notas', 'Notas', ['notas', 'observaciones']]] },
+};
+
+function importar(c) {
+  c.innerHTML = `<div class="panel" style="max-width:820px"><div class="pb" style="padding-top:16px">
+    <p style="margin-top:0">Carga un Excel con una fila de cabeceras. Después eliges a qué campo va cada columna (se emparejan solas si los nombres se parecen). Las categorías, usuarios y proveedores se buscan por su nombre.</p>
+    <div class="row"><button class="btn pri" id="im-f">📂 Elegir Excel…</button><button class="btn" id="im-pl">⬇️ Descargar plantilla</button></div></div></div><div id="im-paso" style="margin-top:16px"></div>`;
+  $('#im-pl', c).onclick = async () => {
+    const ruta = await dialogo.save({ defaultPath: 'Plantilla inventario.xlsx', filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
+    if (!ruta) return;
+    await inv('exportar_excel', { ruta, hojas: Object.values(DESTINOS).map(d => ({ nombre: d.l, cabeceras: d.campos.map(x => x[1]), filas: [] })) }).then(() => toast('Plantilla guardada')).catch(e => toast(e.message, 'error'));
+  };
+  $('#im-f', c).onclick = async () => {
+    const ruta = await dialogo.open({ filters: [{ name: 'Excel', extensions: ['xlsx', 'xls', 'xlsm', 'ods', 'csv'] }] });
+    if (!ruta) return;
+    try { pasoMapeo($('#im-paso', c), await inv('leer_excel', { ruta })); } catch (e) { toast(e.message, 'error'); }
+  };
+}
+
+function pasoMapeo(el, hojas) {
+  hojas = hojas.filter(h => h.cabeceras.length);
+  if (!hojas.length) return toast('El Excel no tiene datos', 'error');
+  let h = 0, dest = /usuar|personal|emplead/i.test(hojas[0].nombre) ? 'personas' : 'activos';
+  const pintar = () => {
+    const hoja = hojas[h], d = DESTINOS[dest];
+    const auto = (sin) => hoja.cabeceras.findIndex(x => sin.includes(norm(x).replace(/[^a-z0-9/ ]/g, '').trim()));
+    el.innerHTML = `<div class="panel"><div class="ph"><h3>Emparejar columnas</h3></div><div class="pb">
+      <div class="row" style="margin-bottom:12px"><label class="f" style="width:240px"><span>Hoja</span><select id="im-h">${hojas.map((x, i) => `<option value="${i}" ${i === h ? 'selected' : ''}>${esc(x.nombre)} (${x.filas.length} filas)</option>`).join('')}</select></label>
+      <label class="f" style="width:200px"><span>Importar como</span><select id="im-d">${Object.entries(DESTINOS).map(([k, v]) => `<option value="${k}" ${k === dest ? 'selected' : ''}>${v.l}</option>`).join('')}</select></label></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px 18px">${d.campos.map(([k, l, sin]) => { const a = auto(sin); return `<label class="f"><span>${l}</span><select data-map="${k}"><option value="-1">— No importar —</option>${hoja.cabeceras.map((x, i) => `<option value="${i}" ${i === a ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`; }).join('')}</div>
+      <h3 style="margin:16px 0 8px">Vista previa</h3><div class="tabla-wrap" style="max-height:220px"><table class="t"><thead><tr>${hoja.cabeceras.map(x => `<th class="sin">${esc(x)}</th>`).join('')}</tr></thead><tbody>${hoja.filas.slice(0, 5).map(f => `<tr>${hoja.cabeceras.map((_, i) => `<td>${esc(f[i] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="row" style="margin-top:14px"><span class="muted">${hoja.filas.length} filas</span><button class="btn pri right" id="im-ok">⬆️ Importar ${hoja.filas.length} ${d.l.toLowerCase()}</button></div></div></div>`;
+    $('#im-h', el).onchange = (e) => { h = +e.target.value; pintar(); };
+    $('#im-d', el).onchange = (e) => { dest = e.target.value; pintar(); };
+    $('#im-ok', el).onclick = async (ev) => {
+      const map = Object.fromEntries($$('[data-map]', el).map(s => [s.dataset.map, +s.value]).filter(x => x[1] >= 0));
+      if (map.nombre === undefined) return toast('Empareja al menos la columna «Nombre»', 'error');
+      const avisos = [];
+      const buscarPersona = (t) => { const n = norm(t); return (D.t.personas || []).find(p => [nomPersona(p), p.usuario, p.email].some(x => x && norm(x) === n)); };
+      const filas = hoja.filas.map((f, i) => {
+        const g = (k) => map[k] === undefined ? null : f[map[k]];
+        const s = (k) => { const v = g(k); return v === null || v === undefined ? null : String(v).trim(); };
+        if (!s('nombre')) return null;
+        const o = {};
+        if (dest === 'personas') { for (const [k] of DESTINOS.personas.campos) if (map[k] !== undefined) o[k] = s(k); return o; }
+        for (const k of ['nombre', 'marca', 'modelo', 'serial', 'codigo', 'ubicacion', 'ticket', 'notas', 'fecha_alta', 'fecha_compra', 'garantia_hasta']) if (map[k] !== undefined) o[k] = s(k);
+        if (map.precio !== undefined) { const v = g('precio'); o.precio = typeof v === 'number' ? v : (parseFloat(String(v || '').replace(/[€\s.]/g, '').replace(',', '.')) || null); }
+        if (s('categoria')) { const k = (D.t.categorias || []).find(x => norm(x.nombre) === norm(s('categoria'))); if (k) o.categoria_id = k.id; else avisos.push(`Fila ${i + 2}: tipo «${s('categoria')}» no existe`); }
+        if (s('estado')) { const e = ESTADOS.find(x => norm(x.n) === norm(s('estado'))); if (e) o.estado = e.n; }
+        if (s('persona')) { const p = buscarPersona(s('persona')); if (p) o.persona_id = p.id; else avisos.push(`Fila ${i + 2}: usuario «${s('persona')}» no encontrado`); }
+        if (s('proveedor') && D.t.proveedores) { const p = D.t.proveedores.find(x => norm(x.nombre) === norm(s('proveedor'))); if (p) o.proveedor_id = p.id; }
+        for (const k of ['fecha_alta', 'fecha_compra', 'garantia_hasta']) if (o[k] && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(o[k])) { const [dd, mm, yy] = o[k].split('/'); o[k] = `${yy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`; }
+        return o;
+      }).filter(Boolean);
+      ev.target.disabled = true;
+      try {
+        const n = await inv('guardar_varios', { tabla: dest, filas });
+        toast(`${n} ${d.l.toLowerCase()} importados`);
+        await acc.refrescar();
+        if (avisos.length) modal({ titulo: 'Importado con avisos', cuerpo: `<p>Se importaron ${n} filas. Revisa esto:</p><ul class="small">${avisos.slice(0, 80).map(a => `<li>${esc(a)}</li>`).join('')}</ul>` });
+      } catch (e) { toast(e.message, 'error'); ev.target.disabled = false; }
+    };
+  };
+  pintar();
+}

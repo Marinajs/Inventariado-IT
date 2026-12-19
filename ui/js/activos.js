@@ -1,0 +1,248 @@
+// Pestaña Activos: listado con filtros de colores, fichas, alta/edición, QR.
+import {
+  D, acc, FICHAS, inv, $, esc, on, toast, puede, modal, confirmar, form, leerForm, fecha, euros, ESTADOS, estado, badgeEstado, cat, tagCat,
+  persona, proveedor, nomPersona, nomActivo, fotoURL, avatar, miniatura, extras, ticketHTML, extrasHTML, activarExtras, leerExtras,
+  fotoPick, activarFoto, verImagen, norm, ordenar, th, activarOrden, imprimir,
+} from './core.js';
+import { tabAdjuntos, tabHistorial, dialogoAsignar, dialogoEstado, pestañas, adjuntosDe } from './comunes.js';
+import { hojaEntrega } from './hoja.js';
+
+const F = { cat: new Set(), est: new Set(), q: '', vista: localStorage.vistaActivos || 'tabla', orden: { k: 'codigo', dir: -1 }, sel: new Set() };
+
+export function render(el, arg) {
+  if (arg?.estado) { F.est = new Set([arg.estado]); F.cat.clear(); }
+  if (arg?.categoria) { F.cat = new Set([arg.categoria]); F.est.clear(); }
+  const todos = D.t.activos || [];
+  el.innerHTML = `<div class="cabecera"><div><h1>Activos</h1><div class="sub">${todos.length} equipos en el inventario</div></div>
+    <div class="right row">
+      <input type="search" id="fa-q" placeholder="Filtrar por nombre, S/N, marca, ticket…" value="${esc(F.q)}" style="width:280px">
+      <button class="btn ${F.vista === 'tabla' ? 'pri' : ''} ico" data-vista="tabla" title="Tabla">☰</button>
+      <button class="btn ${F.vista === 'tarjetas' ? 'pri' : ''} ico" data-vista="tarjetas" title="Tarjetas con foto">▦</button>
+      ${puede('activos_crear') ? '<button class="btn pri" id="nuevo">＋ Nuevo activo</button>' : ''}
+    </div></div>
+    <div class="chips" id="f-cat"></div><div class="chips" id="f-est"></div>
+    <div id="sel-bar" class="row hidden" style="margin-bottom:10px;padding:8px 12px;background:var(--primary-2);border-radius:10px"></div>
+    <div id="lista"></div>`;
+  const pintar = () => pintarLista(el);
+  $('#fa-q', el).addEventListener('input', (e) => { F.q = e.target.value; pintar(); });
+  on(el, '[data-vista]', 'click', (e, b) => { F.vista = b.dataset.vista; localStorage.vistaActivos = F.vista; acc.repintar(); });
+  $('#nuevo', el)?.addEventListener('click', () => formActivo());
+  on(el, '[data-fcat]', 'click', (e, c) => { if (c.dataset.fcat === 'todas') F.cat.clear(); else toggle(F.cat, +c.dataset.fcat, e.ctrlKey); pintar(); });
+  on(el, '[data-fest]', 'click', (e, c) => { toggle(F.est, c.dataset.fest, e.ctrlKey); pintar(); });
+  activarOrden(el, F.orden, pintar);
+  on(el, '[data-id]', 'click', (e, r) => {
+    if (e.target.closest('input[type=checkbox]')) return;
+    abrirActivo(+r.dataset.id);
+  });
+  on(el, '[data-sel]', 'change', (e, c) => { c.checked ? F.sel.add(+c.dataset.sel) : F.sel.delete(+c.dataset.sel); barraSel(el); c.closest('tr')?.classList.toggle('sel', c.checked); });
+  on(el, '#sel-todos', 'change', (e, c) => { visibles().forEach(a => c.checked ? F.sel.add(a.id) : F.sel.delete(a.id)); pintar(); });
+  pintar();
+}
+
+/** Clic = solo ese filtro (o quitarlo); Ctrl+clic = sumar varios. */
+function toggle(set, v, multi) {
+  if (multi) { set.has(v) ? set.delete(v) : set.add(v); return; }
+  if (set.has(v) && set.size === 1) set.clear(); else { set.clear(); set.add(v); }
+}
+
+function visibles() {
+  const t = norm(F.q.trim());
+  return (D.t.activos || []).filter(a =>
+    (!F.cat.size || F.cat.has(a.categoria_id || 0)) &&
+    (!F.est.size || F.est.has(a.estado)) &&
+    (!t || norm([a.nombre, a.serial, a.codigo, a.marca, a.modelo, a.ticket, a.ubicacion, nomPersona(persona(a.persona_id)), extras(a.extras).map(x => x.v).join(' ')].join(' ')).includes(t)));
+}
+
+function pintarLista(el) {
+  const todos = D.t.activos || [];
+  const porCat = new Map(), porEst = new Map();
+  for (const a of todos) { porCat.set(a.categoria_id || 0, (porCat.get(a.categoria_id || 0) || 0) + 1); porEst.set(a.estado, (porEst.get(a.estado) || 0) + 1); }
+  $('#f-cat', el).innerHTML = `<span class="chip ${!F.cat.size ? 'on' : ''}" data-fcat="todas" style="${!F.cat.size ? 'background:var(--side)' : ''}">Todas las categorías</span>` +
+    (D.t.categorias || []).filter(c => porCat.get(c.id)).map(c => { const on = F.cat.has(c.id); return `<span class="chip ${on ? 'on' : ''}" data-fcat="${c.id}" style="${on ? `background:${c.color}` : `border-color:${c.color}66`}">${c.icono || ''} ${esc(c.nombre)} <span class="n">${porCat.get(c.id)}</span></span>`; }).join('') +
+    (porCat.get(0) ? `<span class="chip ${F.cat.has(0) ? 'on' : ''}" data-fcat="0" style="${F.cat.has(0) ? 'background:#8b92a3' : ''}">📦 Sin categoría <span class="n">${porCat.get(0)}</span></span>` : '');
+  $('#f-est', el).innerHTML = ESTADOS.filter(e => porEst.get(e.n)).map(e => { const on = F.est.has(e.n); return `<span class="chip ${on ? 'on' : ''}" data-fest="${e.n}" style="${on ? `background:${e.c}` : ''}"><span class="dot" style="background:${on ? '#fff' : e.c}"></span>${e.n} <span class="n">${porEst.get(e.n)}</span></span>`; }).join('') +
+    (F.est.size || F.cat.size || F.q ? '<a class="small" id="limpiar" style="align-self:center;margin-left:6px">Quitar filtros</a>' : '') +
+    '<span class="small muted" style="align-self:center;margin-left:auto">Ctrl+clic para combinar filtros</span>';
+  $('#limpiar', el)?.addEventListener('click', () => { F.est.clear(); F.cat.clear(); F.q = ''; acc.repintar(); });
+
+  const vs = ordenar(visibles(), F.orden, {
+    nombre: a => a.nombre.toLowerCase(), cat: a => cat(a.categoria_id).nombre, persona: a => nomPersona(persona(a.persona_id)),
+    codigo: a => a.codigo || '',
+  });
+  const L = $('#lista', el);
+  if (!vs.length) {
+    L.innerHTML = `<div class="vacio"><div class="e">💻</div>${todos.length ? 'Ningún activo coincide con los filtros' : 'Todavía no hay activos. ¡Crea el primero!'}</div>`;
+  } else if (F.vista === 'tarjetas') {
+    L.innerHTML = `<div class="grid-cards">${vs.map(a => {
+      const c = cat(a.categoria_id), p = persona(a.persona_id);
+      return `<div class="card" data-id="${a.id}"><span class="franja" style="background:${estado(a.estado).c}"></span>
+        <div class="foto">${a.foto ? `<img src="${fotoURL(a.foto)}" loading="lazy">` : c.icono || '📦'}</div>
+        <div class="cb"><div class="row"><b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.nombre)}</b><span class="small muted">${esc(a.codigo || '')}</span></div>
+        <div class="small muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}${a.serial ? ' · S/N ' + esc(a.serial) : ''}</div>
+        <div class="row wrap">${badgeEstado(a.estado)} ${tagCat(a.categoria_id)}</div>
+        ${p ? `<div class="row small">${avatar(p)} ${esc(nomPersona(p))}</div>` : ''}</div></div>`;
+    }).join('')}</div>`;
+  } else {
+    L.innerHTML = `<div class="tabla-wrap"><table class="t"><thead><tr><th class="sin" style="width:30px"><input type="checkbox" id="sel-todos"></th><th class="sin"></th>
+      ${th(F.orden, 'codigo', 'Código')}${th(F.orden, 'nombre', 'Nombre')}${th(F.orden, 'cat', 'Categoría')}${th(F.orden, 'serial', 'S/N')}${th(F.orden, 'estado', 'Estado')}${th(F.orden, 'persona', 'Asignado a')}${th(F.orden, 'ticket', 'Ticket')}${th(F.orden, 'fecha_alta', 'Alta')}</tr></thead>
+      <tbody>${vs.map(a => {
+        const p = persona(a.persona_id);
+        return `<tr data-id="${a.id}" class="${F.sel.has(a.id) ? 'sel' : ''}"><td><input type="checkbox" data-sel="${a.id}" ${F.sel.has(a.id) ? 'checked' : ''}></td><td>${miniatura(a)}</td>
+        <td class="mono">${esc(a.codigo || '')}</td><td><b>${esc(a.nombre)}</b><div class="small muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}</div></td>
+        <td>${tagCat(a.categoria_id)}</td><td class="mono">${esc(a.serial || '')}</td><td>${badgeEstado(a.estado)}</td>
+        <td>${p ? `<div class="row">${avatar(p)}<span>${esc(nomPersona(p))}</span></div>` : '<span class="muted">—</span>'}</td>
+        <td>${ticketHTML(a.ticket)}</td><td class="small muted">${fecha(a.fecha_alta)}</td></tr>`;
+      }).join('')}</tbody></table></div><div class="small muted" style="margin-top:8px">${vs.length} de ${todos.length}</div>`;
+  }
+  barraSel(el);
+}
+
+function barraSel(el) {
+  const b = $('#sel-bar', el);
+  for (const id of [...F.sel]) if (!D.ix.activos.has(id)) F.sel.delete(id);
+  if (!F.sel.size) { b.classList.add('hidden'); return; }
+  b.classList.remove('hidden');
+  b.innerHTML = `<b>${F.sel.size} seleccionados</b>
+    ${puede('asignar') ? '<button class="btn sm" data-b="asignar">👤 Asignar…</button><button class="btn sm" data-b="estado">🎨 Cambiar estado…</button><button class="btn sm" data-b="hoja">✍️ Hoja de entrega…</button>' : ''}
+    <button class="btn sm" data-b="qr">🏷️ Etiquetas QR</button><a class="right small" data-b="nada">Quitar selección</a>`;
+  b.onclick = async (e) => {
+    const k = e.target.closest('[data-b]')?.dataset.b; if (!k) return;
+    const ids = [...F.sel];
+    if (k === 'nada') { F.sel.clear(); pintarLista(el); }
+    if (k === 'asignar' && await dialogoAsignar(ids)) F.sel.clear();
+    if (k === 'estado' && await dialogoEstado(ids)) F.sel.clear();
+    if (k === 'hoja') {
+      const ps = new Set(ids.map(i => D.ix.activos.get(i).persona_id));
+      hojaEntrega({ persona_id: ps.size === 1 ? [...ps][0] : null, activos: ids });
+    }
+    if (k === 'qr') etiquetas(ids);
+  };
+}
+
+// ================= ficha =================
+
+export function abrirActivo(id, tabInicial) {
+  const m = modal({ titulo: 'Ficha de activo', ancho: 980, alCerrar: () => FICHAS.delete(pintar) });
+  const pintar = () => {
+    const a = D.ix.activos.get(id);
+    if (!a) { m.cerrar(); return; }
+    const c = cat(a.categoria_id), p = persona(a.persona_id), pr = proveedor(a.proveedor_id);
+    const garantia = a.garantia_hasta ? (a.garantia_hasta < D.hoy ? `<span style="color:var(--bad)">${fecha(a.garantia_hasta)} (caducada)</span>` : fecha(a.garantia_hasta)) : '';
+    const datos = [
+      ['Código', a.codigo && `<span class="mono">${esc(a.codigo)}</span>`], ['Categoría', a.categoria_id && tagCat(a.categoria_id)], ['Marca', esc(a.marca)], ['Modelo', esc(a.modelo)],
+      ['Nº de serie', a.serial && `<span class="mono">${esc(a.serial)}</span>`], ['Ubicación', esc(a.ubicacion)], ['Fecha de alta', fecha(a.fecha_alta)], ['Ticket Freshdesk', ticketHTML(a.ticket)],
+      ['Proveedor', pr && `<a data-prov="${pr.id}">${esc(pr.nombre)}</a>`], ['Fecha de compra', fecha(a.fecha_compra)], ['Precio', euros(a.precio)], ['Garantía hasta', garantia],
+      ...extras(a.extras).filter(x => x.v).map(x => [esc(x.l || 'Dato'), esc(x.v)]),
+    ].filter(d => d[1]);
+    const prestamos = (D.t.prestamos || []).filter(x => x.activo_id === id);
+    m.body.innerHTML = `<div class="ficha-top">
+      <div class="ficha-foto">${a.foto ? `<img src="${fotoURL(a.foto)}" id="ver-foto">` : c.icono || '📦'}</div>
+      <div class="ficha-tit"><div class="row wrap">${badgeEstado(a.estado)} ${tagCat(a.categoria_id)} <span class="mono muted">${esc(a.codigo || '')}</span></div>
+        <h2>${esc(a.nombre)}</h2><div class="muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}${a.serial ? ` · S/N <span class="mono">${esc(a.serial)}</span>` : ''}</div>
+        <div class="item ${p ? 'click' : ''}" ${p ? `data-persona="${p.id}"` : ''} style="max-width:420px">${p ? `${avatar(p, 'md')}<div class="grow"><div class="small muted">Asignado a</div><b>${esc(nomPersona(p))}</b><div class="small muted">${esc(p.departamento || '')}</div></div>` : '<span style="font-size:22px">📭</span><div class="muted">Sin asignar</div>'}</div>
+        <div class="acciones">
+          ${puede('activos_crear') ? '<button class="btn sm" data-a="editar">✏️ Editar</button>' : ''}
+          ${puede('asignar') ? `<button class="btn sm" data-a="asignar">👤 ${p ? 'Reasignar / liberar' : 'Asignar'}</button><button class="btn sm" data-a="estado">🎨 Estado</button>` : ''}
+          ${puede('asignar') ? '<button class="btn sm" data-a="hoja">✍️ Hoja de entrega</button>' : ''}
+          ${puede('prestamos') && a.estado === 'Disponible' ? '<button class="btn sm" data-a="prestar">🔁 Prestar</button>' : ''}
+          <button class="btn sm" data-a="qr">🏷️ Etiqueta QR</button>
+          ${puede('activos_crear') ? '<button class="btn sm" data-a="duplicar">⧉ Duplicar</button>' : ''}
+          ${puede('activos_eliminar') ? '<button class="btn sm peligro" data-a="borrar">🗑 Eliminar</button>' : ''}
+        </div></div></div>
+      <div id="tabs"></div>`;
+    const tabs = [
+      { k: 'datos', l: 'Detalles', pintar: (el) => { el.innerHTML = `<div class="datos">${datos.map(d => `<div class="dato"><div class="k">${d[0]}</div><div class="v">${d[1]}</div></div>`).join('')}${a.notas ? `<div class="dato ancho"><div class="k">Notas</div><div class="v" style="white-space:pre-wrap">${esc(a.notas)}</div></div>` : ''}</div>`; } },
+      { k: 'adj', l: 'Documentos', n: adjuntosDe('activo', id).length || '', pintar: (el) => tabAdjuntos(el, 'activo', id, () => pintar()) },
+      { k: 'hist', l: 'Historial', pintar: (el) => tabHistorial(el, { activoId: id }) },
+    ];
+    if (puede('prestamos')) tabs.push({ k: 'prest', l: 'Préstamos', n: prestamos.length || '', pintar: (el) => { el.innerHTML = prestamos.length ? `<div class="lista">${prestamos.map(x => `<div class="item click" data-prest="${x.id}">🔁<div class="grow"><b>${esc(nomPersona(persona(x.persona_id)))}</b> · ${fecha(x.desde)} → ${fecha(x.hasta)}<div class="small muted">${esc(x.motivo || '')}</div></div><span class="tag">${esc(x.estado)}</span></div>`).join('')}</div>` : '<div class="vacio" style="padding:24px">Nunca se ha prestado</div>'; } });
+    pestañas(m.body.querySelector('#tabs'), tabs, m.body.dataset.tab || tabInicial);
+    m.body.querySelector('#tabs').addEventListener('click', (e) => { const t = e.target.closest('[data-t]'); if (t) m.body.dataset.tab = t.dataset.t; });
+  };
+  m.repintar = pintar;
+  FICHAS.add(pintar);
+  m.body.addEventListener('click', async (e) => {
+    const a = D.ix.activos.get(id);
+    if (e.target.id === 'ver-foto') return verImagen(fotoURL(a.foto));
+    const per = e.target.closest('[data-persona]'); if (per) return acc.abrirPersona(+per.dataset.persona);
+    const prov = e.target.closest('[data-prov]'); if (prov) return acc.abrirProveedor?.(+prov.dataset.prov);
+    const pr = e.target.closest('[data-prest]'); if (pr) return acc.abrirPrestamo?.(+pr.dataset.prest, pintar);
+    const k = e.target.closest('[data-a]')?.dataset.a; if (!k) return;
+    if (k === 'editar') formActivo(id, null, pintar);
+    if (k === 'asignar') dialogoAsignar([id]);
+    if (k === 'estado') dialogoEstado([id]);
+    if (k === 'hoja') hojaEntrega({ persona_id: a.persona_id, activos: [id], alGuardar: pintar });
+    if (k === 'prestar') acc.nuevoPrestamo?.({ activo_id: id }, pintar);
+    if (k === 'qr') etiquetas([id]);
+    if (k === 'duplicar') { const copia = { ...a }; delete copia.id; copia.codigo = ''; copia.serial = ''; copia.persona_id = null; copia.estado = 'Disponible'; copia.foto = a.foto; formActivo(null, copia); }
+    if (k === 'borrar') {
+      if (!await confirmar(`¿Eliminar definitivamente <b>${esc(nomActivo(a))}</b>? Se borran también sus documentos y préstamos. El histórico conserva que existió.`, { peligro: true, si: 'Eliminar' })) return;
+      try { await inv('eliminar', { tabla: 'activos', id }); toast('Activo eliminado'); m.cerrar(); await acc.refrescar(); } catch (x) { toast(x.message, 'error'); }
+    }
+  });
+  pintar();
+  return m;
+}
+acc.abrirActivo = abrirActivo;
+
+// ================= alta / edición =================
+
+export function formActivo(id = null, plantilla = null, alGuardar = null) {
+  const a = id ? D.ix.activos.get(id) : (plantilla || { estado: 'Disponible', fecha_alta: D.hoy });
+  const fin = puede('finanzas');
+  const marcas = [...new Set((D.t.activos || []).map(x => x.marca).filter(Boolean))].sort();
+  const ubic = [...new Set((D.t.activos || []).map(x => x.ubicacion).filter(Boolean))].sort();
+  const defs = [
+    { t: 'grupo', l: 'Identificación' },
+    { n: 'nombre', l: 'Nombre del dispositivo', req: true, c: 'c2', ph: 'Ej.: Portátil Dell Latitude 5440' }, { n: 'categoria_id', l: 'Tipo', t: 'categoria' }, { n: 'codigo', l: 'Código interno', ph: 'Automático' },
+    { n: 'marca', l: 'Marca', dl: marcas }, { n: 'modelo', l: 'Modelo' }, { n: 'serial', l: 'Nº de serie (S/N)', c: 'c2' },
+    { t: 'grupo', l: 'Estado y asignación' },
+    { n: 'estado', l: 'Estado', t: 'select', op: ESTADOS.map(e => e.n) },
+    ...(puede('asignar') ? [{ n: 'persona_id', l: 'Asignado a', t: 'persona' }] : []),
+    { n: 'fecha_alta', l: 'Fecha de alta', t: 'date' }, { n: 'ticket', l: 'Nº ticket Freshdesk', ph: 'Ej.: 4521' },
+    { n: 'ubicacion', l: 'Ubicación', c: 'c2', dl: ubic, ph: 'Ej.: Oficina Madrid, planta 2' },
+    ...(fin ? [{ t: 'grupo', l: 'Compra' }, { n: 'proveedor_id', l: 'Proveedor', t: 'proveedor' }, { n: 'fecha_compra', l: 'Fecha de compra', t: 'date' }, { n: 'precio', l: 'Precio (€)', t: 'number', step: '0.01' }, { n: 'garantia_hasta', l: 'Garantía hasta', t: 'date' }] : []),
+    { t: 'grupo', l: 'Foto y notas' },
+    { t: 'html', c: 'c2', html: fotoPick(a.foto, cat(a.categoria_id).icono || '📷') },
+    { n: 'notas', l: 'Notas', t: 'textarea', c: 'c2' },
+    { t: 'grupo', l: 'Campos extra <span style="text-transform:none;font-weight:400;letter-spacing:0">— si se dejan vacíos no aparecen en la ficha</span>' },
+    { t: 'html', html: extrasHTML(a.extras) },
+  ];
+  const m = modal({
+    titulo: id ? 'Editar activo' : 'Nuevo activo', ancho: 860, cuerpo: `<div class="form">${form(defs, a)}</div>`,
+    botones: [{ t: 'Cancelar' }, ...(!id ? [{ t: 'Guardar y crear otro', fn: (mm) => guardar(mm, true) }] : []), { t: 'Guardar', cls: 'pri', fn: (mm) => guardar(mm, false) }],
+  });
+  const foto = activarFoto(m.body);
+  activarExtras(m.body);
+  async function guardar(mm, otro) {
+    const v = leerForm(mm.body, defs); if (!v) return false;
+    v.extras = leerExtras(mm.body);
+    const f = await foto.subir();
+    if (f !== undefined) v.foto = f; else if (!id && plantilla?.foto) v.foto = plantilla.foto;
+    if (id) v.id = id;
+    if (!id && v.serial && (D.t.activos || []).some(x => x.serial && x.serial.toLowerCase() === v.serial.toLowerCase())) {
+      if (!await confirmar(`Ya hay un activo con el S/N <b>${esc(v.serial)}</b>. ¿Crearlo igualmente?`)) return false;
+    }
+    const nid = await inv('guardar', { tabla: 'activos', datos: v });
+    toast(id ? 'Activo guardado' : 'Activo creado');
+    await acc.refrescar();
+    alGuardar?.();
+    if (otro) { setTimeout(() => formActivo(null, { categoria_id: v.categoria_id, marca: v.marca, modelo: v.modelo, proveedor_id: v.proveedor_id, fecha_compra: v.fecha_compra, precio: v.precio, estado: 'Disponible', fecha_alta: v.fecha_alta, ticket: v.ticket }), 50); }
+    else if (!id) setTimeout(() => abrirActivo(nid), 50);
+  }
+}
+acc.formActivo = formActivo;
+
+// ================= etiquetas QR =================
+
+export async function etiquetas(ids) {
+  const as = ids.map(i => D.ix.activos.get(i)).filter(Boolean);
+  const qrs = await Promise.all(as.map(a => inv('qr_svg', { texto: `${a.codigo || ''} | ${a.nombre} | S/N ${a.serial || '-'}` })));
+  const empresa = esc(D.cfg.empresa_nombre || '');
+  const html = `<style>.etqs{display:grid;grid-template-columns:repeat(3,63mm);gap:4mm;font-family:Segoe UI,Arial}.etq{border:1px solid #999;border-radius:3mm;padding:3mm;display:flex;gap:3mm;align-items:center;height:30mm;page-break-inside:avoid}.etq svg{width:24mm;height:24mm;flex:none}.etq b{font-size:11pt;display:block}.etq div{font-size:8pt;line-height:1.35;overflow:hidden}</style>
+    <div class="etqs">${as.map((a, i) => `<div class="etq">${qrs[i]}<div><b>${esc(a.codigo || '')}</b>${esc(a.nombre)}<br>S/N ${esc(a.serial || '-')}<br><span style="color:#666">${empresa} · IT</span></div></div>`).join('')}</div>`;
+  modal({
+    titulo: `Etiquetas QR (${as.length})`, ancho: 820, cuerpo: `<div style="background:#fff;padding:12px;border:1px solid var(--line);border-radius:10px;overflow:auto">${html}</div><p class="small muted">Al escanear el QR se lee el código, el nombre y el S/N. Pensado para papel adhesivo A4 de 3 columnas.</p>`,
+    botones: [{ t: 'Cerrar' }, { t: '🖨️ Imprimir', cls: 'pri', fn: () => { imprimir(html); return false; } }],
+  });
+}

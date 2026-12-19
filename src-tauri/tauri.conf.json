@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Inventario",
+  "version": "2.0.0",
+  "identifier": "es.globex.inventario",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Inventario",
+        "url": "index.html",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1000,
+        "minHeight": 620,
+        "center": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://inv.localhost inv:; font-src 'self' data:; connect-src ipc: http://ipc.localhost http://inv.localhost inv:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "category": "Business",
+    "shortDescription": "Inventario",
+    "longDescription": "Inventario: activos, fichas de usuario, préstamos con calendario, hojas de entrega firmadas, gestión financiera, licencias, gráficas y Excel.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

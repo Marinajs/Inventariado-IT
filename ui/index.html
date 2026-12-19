@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Inventario</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="pantalla"></div>
+  <div id="app" class="hidden">
+    <aside id="side">
+      <div class="brand"><img src="logo.png" alt=""><div>Inventario<small id="empresa-side"></small></div></div>
+      <nav id="navs"></nav>
+      <div class="side-foot">
+        <b id="op-nombre"></b><span id="op-rol"></span>
+        <div class="row" style="margin-top:8px">
+          <a id="mi-cuenta" style="color:#aab4d6">Mi contraseña</a>
+          <a id="salir" class="right" style="color:#aab4d6">Salir</a>
+        </div>
+      </div>
+    </aside>
+    <main id="main">
+      <div id="top">
+        <div id="buscar-global"><input id="q" type="search" placeholder="Buscar equipo, S/N, código o usuario…  (Ctrl+K)" autocomplete="off"><div id="resultados" class="hidden"></div></div>
+        <div class="right row">
+          <button class="btn sm" id="refrescar" title="Volver a leer los datos (otros puestos pueden haber cambiado algo)">⟳ Actualizar</button>
+        </div>
+      </div>
+      <section id="vista"></section>
+    </main>
+  </div>
+  <div id="toasts"></div>
+  <div id="tip" class="hidden"></div>
+  <div id="imprimir"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

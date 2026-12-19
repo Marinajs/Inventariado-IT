@@ -1,0 +1,10 @@
+/target/
+/src-tauri/target/
+/src-tauri/gen/
+*.db
+*.db-wal
+*.db-shm
+clave.bin
+*.pem
+servidor.json
+*.log
