@@ -8,3 +8,7 @@ clave.bin
 *.pem
 servidor.json
 *.log
+
+# clave privada de firma: nunca en el repositorio
+*.key
+clave-firma*

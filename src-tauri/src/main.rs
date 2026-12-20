@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actualizar;
 mod cliente;
 mod sspi;
 
@@ -80,6 +81,7 @@ fn main() {
                 token: Mutex::new(None),
                 http: Mutex::new(None),
             });
+            app.manage(actualizar::Actualizacion::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -91,6 +93,10 @@ fn main() {
             cliente::sso,
             cliente::logout,
             cliente::api,
+            cliente::admin,
+            actualizar::act_buscar,
+            actualizar::act_instalar_cliente,
+            actualizar::act_instalar_servidor,
             cliente::abrir_consola,
             cliente::abrir_adjunto,
             cliente::guardar_adjunto_como,

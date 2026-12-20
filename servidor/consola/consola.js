@@ -96,6 +96,7 @@ const VISTAS = [
   ['ad', '🏢', 'Directorio Activo'],
   ['servidor', '⚙️', 'Servidor y certificado'],
   ['copias', '💾', 'Copias de seguridad'],
+  ['actualizacion', '⬆️', 'Actualizaciones'],
   ['registro', '📜', 'Registro'],
 ];
 
@@ -109,7 +110,7 @@ function pintarMarco() {
     vista = b.dataset.v; pintarMarco();
   };
   $('#salir').onclick = async (ev) => { ev.preventDefault(); await api('logout', {}).catch(() => {}); token = ''; sessionStorage.removeItem('token'); pintarLogin(); };
-  ({ estado: vEstado, usuarios: vUsuarios, ad: vAd, servidor: vServidor, copias: vCopias, registro: vRegistro })[vista]();
+  ({ estado: vEstado, usuarios: vUsuarios, ad: vAd, servidor: vServidor, copias: vCopias, actualizacion: vActualizacion, registro: vRegistro })[vista]();
 }
 
 async function refrescarEstado() { E = await api('admin/estado'); }
@@ -243,8 +244,10 @@ async function vAd() {
   <form id="fad">
     <div class="panel"><h3>Conexión</h3>
       <label class="check"><input type="checkbox" name="activo" ${c.activo ? 'checked' : ''}> Permitir el acceso con cuentas del Directorio Activo</label>
+      <div class="fila"><input id="dom" value="${esc(c.dns_equipo || '')}" placeholder="empresa.local" style="max-width:260px"><button type="button" class="b sec" id="detectar">🔍 Detectar dominio y controladores</button></div>
+      <div id="detectado" style="margin-top:10px"></div>
       <div class="rejilla">
-        ${campo('servidor', 'Servidor (controlador de dominio o dominio)', `placeholder="dc01.${esc((c.dns_equipo || 'empresa.local').toLowerCase())}"`)}
+        ${campo('servidor', 'Controladores de dominio (separados por coma)', `placeholder="dc01.${esc((c.dns_equipo || 'empresa.local').toLowerCase())}"`)}
         <div><label>Seguridad</label><select name="seguridad">
           <option value="ninguna" ${c.seguridad === 'ninguna' ? 'selected' : ''}>LDAP sin cifrar (389)</option>
           <option value="starttls" ${c.seguridad === 'starttls' ? 'selected' : ''}>LDAP + StartTLS (389)</option>
@@ -264,7 +267,9 @@ async function vAd() {
     </div>
 
     <div class="panel"><h3>Grupos del AD → rol en el inventario</h3>
-      <p class="muted" style="margin-top:0">Quien no esté en ninguno de estos grupos (directa o indirectamente) no puede entrar, salvo que se le fijen los permisos a mano en «Usuarios y permisos». Escribe el nombre del grupo o su DN completo.</p>
+      <p class="muted" style="margin-top:0">Quien no esté en ninguno de estos grupos (directa o indirectamente) no puede entrar, salvo que se le fijen los permisos a mano en «Usuarios y permisos». Elige los grupos de la lista o escribe su nombre o su DN completo.</p>
+      <div class="fila" style="margin-bottom:8px"><button type="button" class="b sec" id="ver-grupos">🔍 Detectar grupos de seguridad</button><input id="filtro-grupos" placeholder="Filtrar grupos…" style="max-width:280px;display:none"></div>
+      <div id="grupos" style="max-height:320px;overflow:auto;margin-bottom:14px"></div>
       <div id="mapeos"></div>
       <button type="button" class="b sec peq" id="mas">＋ Añadir grupo</button>
     </div>
@@ -311,8 +316,58 @@ async function vAd() {
     mapeos.appendChild(d);
   };
   const PERMISOS = (U || (U = await api('admin/usuarios'))).permisos;
-  (c.grupos.length ? c.grupos : [{ grupo: 'GG_Inventario_SuperAdmin', rol: 'superadmin' }, { grupo: 'GG_Inventario_Admin', rol: 'admin' }]).forEach(filaMapeo);
+  c.grupos.forEach((m) => filaMapeo(m));
   $('#mas').onclick = () => filaMapeo();
+
+  // ---- detección del dominio ----
+  const fad = $('#fad');
+  const conexion = (d) => !d.responde ? '<span class="estado-mal">no responde</span>' : d.cert_valido ? '<span class="estado-ok">cifrada</span>'
+    : d.cifrado ? 'cifrada, certificado no válido' : '<span class="estado-mal">solo sin cifrar</span>';
+  const detectar = async (boton) => {
+    const zona = $('#detectado');
+    zona.innerHTML = '<p class="muted">Buscando controladores…</p>';
+    const r = await accion(boton, () => api('admin/ad/detectar', { dominio: $('#dom').value, servidores: fad.servidor.value }));
+    if (!r) { zona.innerHTML = ''; return; }
+    const ya = fad.servidor.value.toLowerCase().split(/[,;\s]+/).filter(Boolean);
+    const marcado = (d) => ya.length ? ya.includes(d.nombre) : d.propuesto;
+    zona.innerHTML = `<table><tr><th></th><th>Controlador</th><th>Conexión</th></tr>${r.controladores.map((d) => `<tr>
+        <td><input type="checkbox" style="width:auto" value="${esc(d.nombre)}" ${marcado(d) ? 'checked' : ''} ${d.responde ? '' : 'disabled'}></td><td class="mono">${esc(d.nombre)}</td><td>${conexion(d)}</td></tr>`).join('')}</table>
+      ${r.seguridad === 'ninguna' ? '<div class="alerta mal" style="margin-top:10px">Ningún controlador admite conexión cifrada: las contraseñas viajarían sin cifrar por la red. Instala un certificado en los controladores antes de usarlo en producción.</div>'
+        : r.ignorar_cert ? '<div class="alerta" style="margin-top:10px">La conexión va cifrada, pero el certificado del controlador no se puede validar (caducado o de una CA desconocida). Conviene renovarlo y desmarcar «No comprobar el certificado».</div>' : ''}
+      <p class="muted">Los controladores sin cifrado no sirven mientras la seguridad sea LDAPS o StartTLS. Repasa los datos de abajo y pulsa <b>Guardar</b>.</p>`;
+    const poner = () => (fad.servidor.value = [...zona.querySelectorAll('input:checked')].map((x) => x.value).join(', '));
+    zona.onchange = poner; poner();
+    fad.base_dn.value = r.base_dn; fad.dominio.value = r.dominio; fad.seguridad.value = r.seguridad;
+    fad.ignorar_cert.checked = r.ignorar_cert; fad.puerto.value = '';
+  };
+  $('#detectar').onclick = (ev) => detectar(ev.target);
+  if (!c.servidor && c.dns_equipo) detectar();
+
+  // ---- grupos de seguridad ----
+  let grupos = [];
+  const pintarGrupos = () => {
+    const q = $('#filtro-grupos').value.toLowerCase();
+    const enUso = new Set([...mapeos.children].map((x) => $('.g', x).value.trim().toLowerCase()));
+    const v = grupos.filter((g) => !q || `${g.nombre} ${g.descripcion} ${g.dn}`.toLowerCase().includes(q));
+    $('#grupos').innerHTML = `<table><tr><th>Grupo (${v.length} de ${grupos.length})</th><th>Ámbito</th><th></th></tr>${v.map((g) => `<tr>
+      <td title="${esc(g.dn)}"><b>${esc(g.nombre)}</b><div class="muted" style="font-size:12px">${esc(g.descripcion)}</div></td><td class="muted">${esc(g.ambito)}</td>
+      <td>${enUso.has(g.dn.toLowerCase()) || enUso.has(g.nombre.toLowerCase()) ? '<span class="chip adm">añadido</span>' : `<button type="button" class="b sec peq" data-dn="${esc(g.dn)}">Dar permisos</button>`}</td></tr>`).join('')}</table>`;
+  };
+  const cargarGrupos = async (boton) => {
+    const r = await accion(boton, () => api('admin/ad/grupos'));
+    if (!r || !$('#grupos')) return;
+    grupos = r; $('#filtro-grupos').style.display = ''; pintarGrupos();
+  };
+  $('#ver-grupos').onclick = (ev) => cargarGrupos(ev.target);
+  $('#filtro-grupos').oninput = pintarGrupos;
+  $('#filtro-grupos').onkeydown = (ev) => { if (ev.key === 'Enter') ev.preventDefault(); };
+  $('#grupos').onclick = (ev) => {
+    const b = ev.target.closest('[data-dn]'); if (!b) return;
+    filaMapeo({ grupo: b.dataset.dn, rol: 'personalizado', permisos: [] }); pintarGrupos();
+    aviso('Grupo añadido abajo: elige sus permisos y pulsa Guardar');
+  };
+  mapeos.addEventListener('click', () => { if (grupos.length) pintarGrupos(); });
+  if (c.activo && c.servidor && c.bind_pass_puesta) cargarGrupos();
 
   $('#fad').onsubmit = async (ev) => {
     ev.preventDefault();
@@ -321,7 +376,8 @@ async function vAd() {
     for (const k of ['servidor', 'puerto', 'seguridad', 'base_dn', 'dominio', 'bind_usuario', 'bind_pass', 'ou_sync', 'filtro', 'sync_minutos']) d[k] = f[k].value;
     for (const k of ['activo', 'ignorar_cert', 'sso', 'sync_activo', 'sync_bajas']) d[k] = f[k].checked;
     d.grupos = [...mapeos.children].map((x) => ({ grupo: $('.g', x).value.trim(), rol: $('.r', x).value, permisos: $('.r', x).value === 'personalizado' ? x._permisos : [] })).filter((m) => m.grupo);
-    await accion(ev.submitter, () => api('admin/ad', d), 'Configuración del AD guardada');
+    const g = await accion(ev.submitter, () => api('admin/ad', d), 'Configuración del AD guardada');
+    if (g) f.bind_pass.value = '';
   };
   const res = $('#resultado');
   $('#probar').onclick = async (ev) => {
@@ -422,6 +478,35 @@ async function vCopias() {
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     });
   });
+}
+
+// ---------- actualizaciones ----------
+
+async function vActualizacion(a) {
+  a = a || await api('admin/actualizacion');
+  $('#vista').innerHTML = `<h2>Actualizaciones</h2>
+    <div class="panel"><h3>Versión del servidor: ${esc(a.version)}</h3>
+      ${a.instalando ? '<div class="alerta">Instalando la actualización: el servicio se reiniciará en unos segundos.</div>'
+        : a.nueva ? `<div class="alerta">Hay una versión nueva: <b>${esc(a.publicada.version)}</b> ${esc(a.publicada.fecha)}</div><p style="white-space:pre-wrap">${esc(a.publicada.notas)}</p>`
+        : a.publicada ? '<div class="alerta ok">✔ Está en la última versión publicada.</div>' : ''}
+      ${a.error ? `<div class="alerta mal">${esc(a.error)}</div>` : ''}
+      <p class="muted">Se buscan en <span class="mono">github.com/${esc(a.repo)}</span> cada 6 horas · última comprobación: ${esc(a.comprobado || 'ninguna todavía')}</p>
+      <label class="check"><input type="checkbox" id="auto" ${a.auto ? 'checked' : ''}> Instalar automáticamente (cuando no haya nadie conectado, o entre las 3 y las 5 de la mañana)</label>
+      <div class="fila fin"><button class="b sec" id="abuscar">Buscar ahora</button>${a.nueva && !a.instalando ? '<button class="b" id="ainstalar">Instalar y reiniciar el servicio</button>' : ''}</div>
+      <p class="muted" style="font-size:12.5px">Antes de instalar se comprueba la firma y se hace una copia de la base de datos. Si la versión nueva no arranca, se repone la anterior.</p>
+    </div>`;
+  $('#auto').onchange = (ev) => accion(ev.target, () => api('admin/actualizacion/auto', { auto: ev.target.checked }), 'Guardado');
+  $('#abuscar').onclick = async (ev) => { const r = await accion(ev.target, () => api('admin/actualizacion/buscar', {})); if (r) vActualizacion(r); };
+  if ($('#ainstalar')) $('#ainstalar').onclick = async (ev) => {
+    if (!confirm('El servicio se reiniciará y se cerrarán todas las sesiones abiertas. ¿Continuar?')) return;
+    const r = await accion(ev.target, () => api('admin/actualizacion/instalar', {}));
+    if (!r) return;
+    ev.target.disabled = true; aviso('Actualizando a ' + r.version + '…');
+    const t = setInterval(async () => {
+      try { const i = await api('info'); if (i.version === r.version) { clearInterval(t); location.reload(); } } catch { /* reiniciando */ }
+    }, 3000);
+    setTimeout(() => clearInterval(t), 180000);
+  };
 }
 
 // ---------- registro ----------

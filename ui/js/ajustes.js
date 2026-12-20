@@ -1,4 +1,5 @@
 // Ajustes (Súper Admin): empresa, correo de avisos, categorías, accesos, servidor y copias.
+import { panelAd, activarAd } from './ajustes-ad.js';
 import { D, acc, inv, $, $$, esc, on, toast, modal, confirmar, form, leerForm, fotoPick, activarFoto, dialogo, nomPersona, avatar, opcionesPersonas, PALETA, conAcceso } from './core.js';
 
 export function render(el) {
@@ -32,7 +33,9 @@ export function render(el) {
 
     <div class="panel"><div class="ph"><h3>🔑 Quién entra en la app</h3><button class="btn sm right" id="n-acc">＋ Dar acceso…</button></div><div class="pb lista">
       ${accesos.map(p => `<div class="item click" data-p="${p.id}">${avatar(p)}<div class="grow"><b>${esc(nomPersona(p))}</b><div class="small muted">${p.origen === 'ad' ? `Directorio Activo «${esc(p.ad_sam || '')}»${p.permisos_manual ? ' · permisos a mano' : ' · por grupos'}` : `Usuario local «${esc(p.login)}»`}${p.activo ? '' : ' · de baja (no puede entrar)'}</div></div><span class="tag">${ROL[p.rol] || p.rol}</span>${p.rol !== 'superadmin' ? `<span class="small muted">${JSON.parse(p.permisos || '[]').length} permisos</span>` : ''}</div>`).join('')}
-      <p class="small muted">Los permisos se ponen en la ficha de cada usuario, pestaña «Acceso y permisos». El Directorio Activo, los grupos y la sincronización se configuran en la consola del servidor.</p></div></div>
+      <p class="small muted">Los permisos se ponen en la ficha de cada usuario, pestaña «Acceso y permisos». Se puede dar acceso a mano (usuario local) o por los grupos del Directorio Activo.</p></div></div>
+
+    ${D.op.rol === 'superadmin' ? panelAd() : ''}
 
     <div class="panel"><div class="ph"><h3>💾 Datos</h3></div><div class="pb">
       <div class="small muted">Servidor</div><div class="mono" style="margin:4px 0 12px;overflow-wrap:anywhere" id="carpeta">…</div>
@@ -40,6 +43,7 @@ export function render(el) {
       <p class="small muted">En la consola del servidor (solo Súper Admin) se configuran el Directorio Activo, los usuarios, el puerto, el certificado y las copias automáticas. La copia es un único archivo .db con todo menos las fotos y documentos. Versión ${esc(D.version)}.</p></div></div>
   </div>`;
 
+  if (D.op.rol === 'superadmin') activarAd($('#p-ad', el));
   const logo = activarFoto($('#f-emp', el));
   $('#g-emp', el).onclick = async () => {
     const v = leerForm($('#f-emp', el));

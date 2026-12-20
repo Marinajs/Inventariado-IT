@@ -1,0 +1,50 @@
+# Al subir una etiqueta vX.Y.Z compila los dos instaladores, los firma y publica la versión.
+# Las apps instaladas la encuentran solas. Necesita el secreto FIRMA_PRIVADA (clave Ed25519 en PEM).
+name: Publicar versión
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+concurrency: publicar
+jobs:
+  publicar:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar la versión y el secreto
+        env:
+          FIRMA: ${{ secrets.FIRMA_PRIVADA }}
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          grep -q "^version = \"$v\"" Cargo.toml && grep -q "\"version\": \"$v\"" src-tauri/tauri.conf.json || { echo "::error::La etiqueta no coincide con la versión del código"; exit 1; }
+          [ -n "$FIRMA" ] || { echo "::error::Falta el secreto FIRMA_PRIVADA"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - name: Pruebas
+        run: cargo test --locked -p inventario-core -p inventario-servidor
+      - name: Servidor
+        run: |
+          cargo build --release --locked -p inventario-servidor
+          nsis="/c/Program Files (x86)/NSIS/makensis.exe"
+          [ -x "$nsis" ] || choco install nsis -y --no-progress
+          MSYS2_ARG_CONV_EXCL='*' "$nsis" "/DVERSION=$VERSION" 'instalador\servidor.nsi'
+      - name: Cliente
+        run: |
+          cargo install tauri-cli --version '^2' --locked
+          cd src-tauri && cargo tauri build
+      - name: Firmar y publicar
+        env:
+          FIRMA: ${{ secrets.FIRMA_PRIVADA }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir salida
+          cp "target/release/Inventario-Servidor_${VERSION}_x64-setup.exe" "target/release/bundle/nsis/Inventario_${VERSION}_x64-setup.exe" salida/
+          trap 'rm -f "$RUNNER_TEMP/firma.pem"' EXIT
+          printf '%s\n' "$FIRMA" > "$RUNNER_TEMP/firma.pem"
+          bash herramientas/empaquetar.sh "$VERSION" salida "$RUNNER_TEMP/firma.pem"
+          tr -d '\r' < CHANGELOG.md | awk -v v="## $VERSION" 'index($0, v" ")==1 || $0==v {p=1; next} /^## /{p=0} p' > "$RUNNER_TEMP/notas.md"
+          gh release create "$GITHUB_REF_NAME" salida/* --verify-tag --latest --title "Inventario $VERSION" --notes-file "$RUNNER_TEMP/notas.md"

@@ -1,5 +1,5 @@
 //! API HTTPS para los clientes y consola web de administración (/admin).
-use crate::{ad, registro, sspi, tls, Ajustes};
+use crate::{actualizar, ad, registro, sspi, tls, Ajustes};
 use axum::body::Body;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path as RutaUrl, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -39,6 +39,9 @@ pub struct App {
     pub reiniciar: tokio::sync::Notify,
     pub fallos: Mutex<HashMap<String, (u32, Instant)>>,
     pub puerto: Mutex<u16>,
+    pub act: Mutex<actualizar::Estado>,
+    /// Funciona como servicio de Windows (solo así puede actualizarse).
+    pub servicio: bool,
 }
 
 // ---------- respuestas ----------
@@ -169,6 +172,12 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/admin/ad", get(admin_ad).post(admin_ad_guardar))
         .route("/api/admin/ad/probar", post(admin_ad_probar))
         .route("/api/admin/ad/sincronizar", post(admin_ad_sincronizar))
+        .route("/api/admin/ad/detectar", post(admin_ad_detectar))
+        .route("/api/admin/ad/grupos", get(admin_ad_grupos))
+        .route("/api/admin/actualizacion", get(admin_act))
+        .route("/api/admin/actualizacion/buscar", post(admin_act_buscar))
+        .route("/api/admin/actualizacion/instalar", post(admin_act_instalar))
+        .route("/api/admin/actualizacion/auto", post(admin_act_auto))
         .route("/api/admin/servidor", post(admin_servidor))
         .route("/api/admin/certificado", post(admin_certificado))
         .route("/api/admin/copias", get(admin_copias).post(admin_copia_ahora))
@@ -415,6 +424,48 @@ async fn admin_ad_probar(State(app): State<Arc<App>>, h: HeaderMap, Json(a): Jso
 async fn admin_ad_sincronizar(State(app): State<Arc<App>>, h: HeaderMap) -> Res {
     app.superadmin(&h)?;
     ok(ad::sincronizar(&app.st).await?)
+}
+
+async fn admin_ad_detectar(State(app): State<Arc<App>>, h: HeaderMap, Json(a): Json<Value>) -> Res {
+    app.superadmin(&h)?;
+    let s = |k: &str| a.get(k).and_then(|v| v.as_str()).unwrap_or("");
+    ok(ad::detectar(s("dominio"), s("servidores")).await?)
+}
+
+async fn admin_ad_grupos(State(app): State<Arc<App>>, h: HeaderMap) -> Res {
+    app.superadmin(&h)?;
+    ok(ad::listar_grupos(&app.st).await?)
+}
+
+async fn admin_act(State(app): State<Arc<App>>, h: HeaderMap) -> Res {
+    app.superadmin(&h)?;
+    ok(actualizar::json_estado(&app))
+}
+
+async fn admin_act_buscar(State(app): State<Arc<App>>, h: HeaderMap) -> Res {
+    app.superadmin(&h)?;
+    actualizar::buscar(&app).await?;
+    ok(actualizar::json_estado(&app))
+}
+
+/// Sin cuerpo, el servidor descarga la versión de GitHub; con `sobre` e `instalador` (base64) instala lo que envía la app cliente.
+async fn admin_act_instalar(State(app): State<Arc<App>>, h: HeaderMap, Json(a): Json<Value>) -> Res {
+    let op = app.superadmin(&h)?;
+    let version = match logica::opt::<String>(&a, "sobre")? {
+        Some(sobre) => {
+            let b = B64.decode(logica::arg::<String>(&a, "instalador")?).map_err(|e| Fallo(e.to_string()))?;
+            actualizar::instalar_recibido(&app, &sobre, b, &op.login).await?
+        }
+        None => actualizar::instalar_de_github(&app, &op.login).await?,
+    };
+    ok(json!({ "version": version }))
+}
+
+async fn admin_act_auto(State(app): State<Arc<App>>, h: HeaderMap, Json(a): Json<Value>) -> Res {
+    let op = app.superadmin(&h)?;
+    let auto: bool = logica::arg(&a, "auto")?;
+    logica::guardar_config(&app.st, &op.nombre, HashMap::from([("srv_act_auto".to_string(), if auto { "1" } else { "0" }.to_string())]))?;
+    ok(actualizar::json_estado(&app))
 }
 
 async fn admin_servidor(State(app): State<Arc<App>>, h: HeaderMap, Json(a): Json<Value>) -> Res {

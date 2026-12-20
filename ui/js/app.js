@@ -8,8 +8,9 @@ import * as finanzas from './finanzas.js';
 import * as datos from './datos.js';
 import * as historico from './historico.js';
 import * as ajustes from './ajustes.js';
+import * as ayuda from './ayuda.js';
 
-const VISTAS = { inicio, activos, personas, prestamos, finanzas, datos, historico, ajustes };
+const VISTAS = { inicio, activos, personas, prestamos, finanzas, datos, historico, ajustes, ayuda };
 const NAVS = [
   { k: 'inicio', l: 'Inicio', i: '🏠', c: '#2f5bd3' },
   { k: 'activos', l: 'Activos', i: '💻', c: '#257de0' },
@@ -19,6 +20,7 @@ const NAVS = [
   { k: 'datos', l: 'Datos', i: '📊', c: '#f47230', ok: () => puede('datos') || puede('exportar') || puede('importar') },
   { k: 'historico', l: 'Histórico', i: '🕘', c: '#e24d8b', ok: () => puede('historico') },
   { k: 'ajustes', l: 'Ajustes', i: '⚙️', c: '#6b7280', ok: () => puede('ajustes') },
+  { k: 'ayuda', l: 'Ayuda', i: '❓', c: '#0891b2' },
 ];
 let actual = 'inicio';
 let argActual = null;
@@ -26,7 +28,26 @@ let estadoApp = null;
 
 // ================= pantallas previas =================
 
+let actBuscada = false;
+
+/** Al abrir la app, si hay versión nueva se instala antes de entrar (así nunca se pierde nada a medias). */
+async function actualizarAlAbrir() {
+  if (actBuscada || !ayuda.autoEquipo()) return false;
+  actBuscada = true;
+  const p = $('#pantalla');
+  mostrar(p);
+  p.innerHTML = `<div class="caja">${cabeceraCaja('Buscando actualizaciones…')}</div>`;
+  try {
+    const v = await inv('act_buscar', { rapido: true });
+    if (!v.automatica) return false;
+    p.innerHTML = `<div class="caja">${cabeceraCaja('Actualizando a la versión ' + esc(v.version))}<p style="margin:0;line-height:1.5">La app se cerrará y se volverá a abrir sola en unos segundos.</p></div>`;
+    await inv('act_instalar_cliente');
+    return true;
+  } catch (e) { console.warn('Actualizaciones:', e.message); return false; }
+}
+
 async function arrancar() {
+  if (await actualizarAlAbrir()) return;
   estadoApp = await inv('estado');
   D.version = estadoApp.version;
   const p = $('#pantalla');
@@ -272,5 +293,8 @@ setInterval(async () => {
     await acc.refrescar();
   } catch { /* sin conexión con el servidor: se reintenta (si la sesión caducó, inv recarga) */ }
 }, 60000);
+
+// Con la app abierta, busca versiones nuevas cada 6 horas y avisa; se instalan al volver a abrirla
+setInterval(() => ayuda.avisarSiHay(), 6 * 3600 * 1000);
 
 arrancar().catch(e => { $('#pantalla').innerHTML = `<div class="caja"><h2>No se pudo arrancar</h2><p>${esc(e.message)}</p></div>`; });

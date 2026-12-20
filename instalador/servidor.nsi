@@ -46,13 +46,31 @@ Section "Servidor"
   nsExec::Exec 'sc stop InventarioServidor'
   Sleep 2500
   SetOutPath "$INSTDIR"
+  ; el programa anterior se aparta (Windows deja renombrarlo aunque siga abierto) para poder reponerlo si el nuevo falla
+  Delete "$INSTDIR\${EXE}.anterior"
+  Rename "$INSTDIR\${EXE}" "$INSTDIR\${EXE}.anterior"
   File "..\target\release\${EXE}"
   File "..\README.md"
   DetailPrint "Registrando y arrancando el servicio…"
   nsExec::ExecToLog '"$INSTDIR\${EXE}" instalar'
   Pop $0
-  StrCmp $0 "0" +2
-    MessageBox MB_ICONEXCLAMATION "No se pudo instalar o arrancar el servicio (código $0). Revisa C:\ProgramData\Inventario\servidor.log"
+  StrCmp $0 "0" servicio_ok
+  IfFileExists "$INSTDIR\${EXE}.anterior" 0 sin_anterior
+    DetailPrint "La versión nueva no arranca: se repone la anterior…"
+    nsExec::Exec 'sc stop InventarioServidor'
+    Sleep 5000
+    Delete "$INSTDIR\${EXE}.fallido"
+    Rename "$INSTDIR\${EXE}" "$INSTDIR\${EXE}.fallido"
+    Rename "$INSTDIR\${EXE}.anterior" "$INSTDIR\${EXE}"
+    nsExec::ExecToLog '"$INSTDIR\${EXE}" instalar'
+    Pop $1
+    SetErrorLevel 2
+    MessageBox MB_ICONEXCLAMATION "La versión ${VERSION} no ha podido arrancar y se ha repuesto la anterior. Revisa servidor.log en la carpeta de datos." /SD IDOK
+    Quit
+  sin_anterior:
+    SetErrorLevel 1
+    MessageBox MB_ICONEXCLAMATION "No se pudo instalar o arrancar el servicio (código $0). Revisa servidor.log en la carpeta de datos." /SD IDOK
+  servicio_ok:
   WriteUninstaller "$INSTDIR\desinstalar.exe"
   CreateDirectory "$SMPROGRAMS\Inventario"
   CreateShortcut "$SMPROGRAMS\Inventario\Consola del servidor.lnk" "$INSTDIR\${EXE}" "abrir" "$INSTDIR\${EXE}"
@@ -70,11 +88,13 @@ Section "Uninstall"
   nsExec::ExecToLog '"$INSTDIR\${EXE}" desinstalar'
   Sleep 1500
   Delete "$INSTDIR\${EXE}"
+  Delete "$INSTDIR\${EXE}.anterior"
+  Delete "$INSTDIR\${EXE}.fallido"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\desinstalar.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Inventario\Consola del servidor.lnk"
   RMDir "$SMPROGRAMS\Inventario"
   DeleteRegKey HKLM "${CLAVE}"
-  MessageBox MB_ICONINFORMATION "Servidor desinstalado. Los datos se conservan en C:\ProgramData\Inventario."
+  MessageBox MB_ICONINFORMATION "Servidor desinstalado. Los datos se conservan en C:\ProgramData\Inventario." /SD IDOK
 SectionEnd

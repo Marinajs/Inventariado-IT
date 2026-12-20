@@ -6,7 +6,9 @@
 //!   inventario-servidor abrir             abre la consola web en el navegador
 //!   inventario-servidor huella            muestra la huella del certificado HTTPS
 //!   inventario-servidor servicio          (lo usa Windows al arrancar el servicio)
+mod actualizar;
 mod ad;
+mod dominio;
 mod registro;
 mod sspi;
 mod tls;
@@ -57,8 +59,10 @@ fn opcion(args: &[String], nombre: &str) -> Option<String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let dir = opcion(&args, "--datos").map(PathBuf::from).unwrap_or_else(dir_defecto);
     let orden = args.get(1).map(|s| s.as_str()).unwrap_or("");
+    let dir = opcion(&args, "--datos").map(PathBuf::from);
+    // al actualizar se conserva la carpeta de datos con la que se instaló el servicio
+    let dir = if orden == "instalar" { dir.or_else(datos_del_servicio) } else { dir }.unwrap_or_else(dir_defecto);
     let r = match orden {
         "servicio" => servicio::lanzar(),
         "instalar" => instalar(&dir, opcion(&args, "--puerto").and_then(|p| p.parse().ok())),
@@ -75,7 +79,7 @@ fn main() {
                 let parar = async {
                     let _ = tokio::signal::ctrl_c().await;
                 };
-                ejecutar(dir, parar).await
+                ejecutar(dir, false, parar).await
             })
         }
         _ => {
@@ -112,7 +116,7 @@ pub fn abrir_cortafuegos(puerto: u16) {
         .output();
 }
 
-async fn ejecutar(dir: PathBuf, parar: impl std::future::Future<Output = ()>) -> R<()> {
+async fn ejecutar(dir: PathBuf, servicio: bool, parar: impl std::future::Future<Output = ()>) -> R<()> {
     preparar(&dir)?;
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -128,6 +132,8 @@ async fn ejecutar(dir: PathBuf, parar: impl std::future::Future<Output = ()>) ->
         reiniciar: tokio::sync::Notify::new(),
         fallos: Mutex::new(Default::default()),
         puerto: Mutex::new(aj.puerto),
+        act: Default::default(),
+        servicio,
     });
     registro::info(&format!("Inventario servidor {} · datos en {}", web::VERSION, dir.display()));
     tokio::spawn(tareas(app.clone()));
@@ -160,10 +166,11 @@ async fn ejecutar(dir: PathBuf, parar: impl std::future::Future<Output = ()>) ->
     Ok(())
 }
 
-/// Tareas periódicas: préstamos (cada 10 min), sincronización del AD y copia diaria.
+/// Tareas periódicas: préstamos (cada 10 min), sincronización del AD, copia diaria y actualizaciones.
 async fn tareas(app: Arc<App>) {
     let mut ultima_prestamos: Option<Instant> = None;
     let mut ultima_sync: Option<Instant> = None;
+    let mut act: Option<tokio::task::JoinHandle<()>> = None;
     loop {
         if ultima_prestamos.is_none_or(|t| t.elapsed() >= Duration::from_secs(600)) {
             ultima_prestamos = Some(Instant::now());
@@ -194,6 +201,11 @@ async fn tareas(app: Arc<App>) {
                 registro::error(&format!("Copia de seguridad: {}", e.0));
             }
         }
+        // aparte: una descarga lenta no debe retrasar los préstamos ni las copias
+        if act.as_ref().is_none_or(|t| t.is_finished()) {
+            let app2 = app.clone();
+            act = Some(tokio::spawn(async move { actualizar::tarea(&app2).await }));
+        }
         // sesiones caducadas
         {
             let max = Duration::from_secs(24 * 30 * 3600);
@@ -204,6 +216,38 @@ async fn tareas(app: Arc<App>) {
 }
 
 // ================= servicio de Windows =================
+
+/// Carpeta de datos (`--datos`) con la que está registrado el servicio, si ya existe.
+fn datos_del_servicio() -> Option<PathBuf> {
+    use windows_service::service::ServiceAccess;
+    use windows_service::service_manager::*;
+    let m = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT).ok()?;
+    let c = m.open_service(SERVICIO, ServiceAccess::QUERY_CONFIG).ok()?.query_config().ok()?;
+    datos_en_orden(&c.executable_path.to_string_lossy())
+}
+
+fn datos_en_orden(linea: &str) -> Option<PathBuf> {
+    let d = linea.split_once("--datos")?.1.trim().trim_matches('"');
+    (!d.is_empty()).then(|| PathBuf::from(d))
+}
+
+/// Espera a que el servicio escuche de verdad: si la versión nueva no arranca, el instalador repone la anterior.
+fn esperar_arranque(s: &windows_service::service::Service, aj: &Ajustes) -> R<()> {
+    use windows_service::service::ServiceState;
+    let ip = if aj.escuchar == "0.0.0.0" { "127.0.0.1" } else { &aj.escuchar };
+    let dir: SocketAddr = format!("{ip}:{}", aj.puerto).parse()?;
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(500));
+        let estado = s.query_status().map_err(|e| Fallo(e.to_string()))?.current_state;
+        if estado == ServiceState::Stopped {
+            return fallo("El servicio se ha detenido al arrancar: mira servidor.log");
+        }
+        if estado == ServiceState::Running && std::net::TcpStream::connect_timeout(&dir, Duration::from_secs(1)).is_ok() {
+            return Ok(());
+        }
+    }
+    fallo(format!("El servicio no responde en el puerto {}", aj.puerto))
+}
 
 fn instalar(dir: &Path, puerto: Option<u16>) -> R<()> {
     use windows_service::service::*;
@@ -258,6 +302,7 @@ fn instalar(dir: &Path, puerto: Option<u16>) -> R<()> {
     });
     abrir_cortafuegos(aj.puerto);
     s.start::<&str>(&[]).map_err(|e| Fallo(format!("Servicio instalado pero no arranca: {e}")))?;
+    esperar_arranque(&s, &aj)?;
     println!("Servicio «{SERVICIO}» instalado y en marcha.");
     println!("Consola:  https://localhost:{}/admin", aj.puerto);
     println!("Huella del certificado: {}", cert.huella);
@@ -325,9 +370,22 @@ mod servicio {
         };
         let _ = h.set_service_status(estado(ServiceState::Running, 0));
         let rt = tokio::runtime::Runtime::new()?;
-        let r = rt.block_on(ejecutar(dir, async move { parar.notified().await }));
+        let r = rt.block_on(ejecutar(dir, true, async move { parar.notified().await }));
         rt.shutdown_timeout(Duration::from_secs(3));
         let _ = h.set_service_status(estado(ServiceState::Stopped, if r.is_ok() { 0 } else { 1 }));
         r
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn carpeta_de_datos_del_servicio() {
+        let d = |s| datos_en_orden(s).map(|p| p.display().to_string());
+        assert_eq!(d(r#""C:\Program Files\Inventario Servidor\inventario-servidor.exe" servicio --datos C:\ProgramData\Inventario"#).unwrap(), r"C:\ProgramData\Inventario");
+        assert_eq!(d(r#"C:\x.exe servicio --datos "D:\Datos IT\Inventario""#).unwrap(), r"D:\Datos IT\Inventario");
+        assert!(d(r"C:\x.exe servicio").is_none());
     }
 }

@@ -17,3 +17,8 @@ argon2 = "0.5"
 lettre = "0.11"
 rust_xlsxwriter = "0.106"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+sha2 = "0.10"
+ring = "0.17"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-manual-roots-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-native-certs = "0.8"

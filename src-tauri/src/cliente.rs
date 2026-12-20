@@ -91,6 +91,7 @@ fn cliente_http(huella: Option<String>, vista: Arc<Mutex<Option<(String, bool)>>
         .with_no_client_auth();
     Ok(reqwest::Client::builder()
         .use_preconfigured_tls(tls)
+        .no_proxy() // el servidor está en la red interna; el proxy de Windows solo se usa para GitHub
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(300))
         .user_agent(concat!("Inventario/", env!("CARGO_PKG_VERSION")))
@@ -184,7 +185,7 @@ impl AppState {
             return Ok(v);
         }
         let msg = v.get("error").and_then(|e| e.as_str()).unwrap_or(estado.canonical_reason().unwrap_or("Error")).to_string();
-        if estado == reqwest::StatusCode::UNAUTHORIZED && ruta.starts_with("cmd/") {
+        if estado == reqwest::StatusCode::UNAUTHORIZED && (ruta.starts_with("cmd/") || ruta.starts_with("admin/")) {
             *self.token.lock().unwrap() = None;
             return fallo(format!("SESION:{msg}"));
         }
@@ -193,6 +194,18 @@ impl AppState {
 
     pub async fn cmd(&self, cmd: &str, args: Value) -> R<Value> {
         self.pedir(reqwest::Method::POST, &format!("cmd/{cmd}"), Some(&args)).await
+    }
+
+    /// Órdenes de administración del servidor (solo las acepta de un Súper Admin). Sin cuerpo es una consulta.
+    pub async fn admin(&self, ruta: &str, cuerpo: Option<Value>) -> R<Value> {
+        let metodo = if cuerpo.is_some() { reqwest::Method::POST } else { reqwest::Method::GET };
+        self.pedir(metodo, &format!("admin/{ruta}"), cuerpo.as_ref()).await.map_err(|e| {
+            if e.0 == "Not Found" {
+                Fallo("El servidor es de una versión anterior a la 2.1.0: instala la nueva a mano una vez".into())
+            } else {
+                e
+            }
+        })
     }
 
     /// Archivo de adjuntos, con caché local (los nombres son únicos y no cambian).
@@ -353,6 +366,15 @@ pub async fn logout(st: State<'_, AppState>) -> R<()> {
 #[tauri::command]
 pub async fn api(st: State<'_, AppState>, cmd: String, args: Option<Value>) -> R<Value> {
     st.cmd(&cmd, args.unwrap_or(Value::Null)).await
+}
+
+/// Administración del servidor desde la app: Directorio Activo y actualizaciones.
+#[tauri::command]
+pub async fn admin(st: State<'_, AppState>, ruta: String, cuerpo: Option<Value>) -> R<Value> {
+    if !["ad", "ad/detectar", "ad/probar", "actualizacion", "actualizacion/auto"].contains(&ruta.as_str()) {
+        return fallo("Orden no válida");
+    }
+    st.admin(&ruta, cuerpo).await
 }
 
 #[tauri::command]

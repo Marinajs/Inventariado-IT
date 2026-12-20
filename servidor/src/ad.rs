@@ -1,5 +1,5 @@
 //! Directorio Activo: inicio de sesión por LDAP, grupos → rol y sincronización de fichas de usuario.
-use crate::registro;
+use crate::{dominio, registro};
 use inventario_core::comun::*;
 use inventario_core::db;
 use inventario_core::logica::{self, Estado};
@@ -21,7 +21,7 @@ pub struct Mapeo {
 #[derive(Clone, Debug, Default)]
 pub struct Config {
     pub activo: bool,
-    pub servidor: String,
+    pub servidor: String, // uno o varios controladores, separados por coma
     pub puerto: u16,
     pub seguridad: String, // ninguna | ldaps | starttls
     pub ignorar_cert: bool,
@@ -53,6 +53,8 @@ pub const ATRIBUTOS: &[&str] = &[
     "userAccountControl",
     "objectGUID",
     "distinguishedName",
+    "objectSid",
+    "primaryGroupID",
 ];
 
 impl Config {
@@ -80,21 +82,41 @@ impl Config {
         }
     }
 
-    fn url(&self) -> String {
-        let puerto = if self.puerto > 0 { self.puerto } else if self.seguridad == "ldaps" { 636 } else { 389 };
-        let esquema = if self.seguridad == "ldaps" { "ldaps" } else { "ldap" };
-        format!("{esquema}://{}:{puerto}", self.servidor.trim())
+    pub fn servidores(&self) -> Vec<String> {
+        self.servidor.split([',', ';', ' ', '\n']).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
     }
 
+    fn url(&self, servidor: &str) -> String {
+        let puerto = if self.puerto > 0 { self.puerto } else if self.seguridad == "ldaps" { 636 } else { 389 };
+        let esquema = if self.seguridad == "ldaps" { "ldaps" } else { "ldap" };
+        format!("{esquema}://{servidor}:{puerto}")
+    }
+
+    /// Conecta con el primer controlador que responda.
     async fn conectar(&self) -> R<Ldap> {
-        if self.servidor.trim().is_empty() {
+        let mut errores = vec![];
+        for s in self.servidores() {
+            match self.conectar_con(&s).await {
+                Ok(l) => return Ok(l),
+                Err(e) => errores.push(e.0),
+            }
+        }
+        if errores.is_empty() {
             return fallo("Falta el servidor del Directorio Activo");
         }
+        fallo(errores.join(" · "))
+    }
+
+    async fn conectar_con(&self, servidor: &str) -> R<Ldap> {
+        let url = self.url(servidor);
         let ajustes = LdapConnSettings::new()
             .set_conn_timeout(Duration::from_secs(8))
             .set_starttls(self.seguridad == "starttls")
             .set_no_tls_verify(self.ignorar_cert);
-        let (conn, ldap) = LdapConnAsync::with_settings(ajustes, &self.url()).await.map_err(|e| Fallo(format!("No se pudo conectar con {}: {e}", self.url())))?;
+        let (conn, ldap) = tokio::time::timeout(Duration::from_secs(10), LdapConnAsync::with_settings(ajustes, &url))
+            .await
+            .map_err(|_| Fallo(format!("{url} no responde")))?
+            .map_err(|e| Fallo(format!("No se pudo conectar con {url}: {e}")))?;
         ldap3::drive!(conn);
         Ok(ldap)
     }
@@ -170,6 +192,17 @@ pub fn usuario_de(e: SearchEntry) -> UsuarioAd {
     }
 }
 
+/// SID del grupo principal («Usuarios del dominio» casi siempre): el AD no lo incluye en `member`.
+fn sid_grupo_principal(sid: &[u8], rid: u32) -> Option<String> {
+    if sid.len() < 12 || !(sid.len() - 8).is_multiple_of(4) {
+        return None;
+    }
+    let mut g = sid.to_vec();
+    let n = g.len();
+    g[n - 4..].copy_from_slice(&rid.to_le_bytes());
+    Some(g.iter().map(|b| format!("\\{b:02x}")).collect())
+}
+
 /// Busca un usuario por su sAMAccountName y saca sus grupos (incluidos los anidados).
 pub async fn buscar_usuario(cfg: &Config, l: &mut Ldap, usuario: &str) -> R<Option<UsuarioAd>> {
     let sam = sam_de(usuario);
@@ -179,9 +212,20 @@ pub async fn buscar_usuario(cfg: &Config, l: &mut Ldap, usuario: &str) -> R<Opti
     let filtro = format!("(&(objectCategory=person)(objectClass=user)(sAMAccountName={}))", ldap_escape(&sam));
     let (r, _) = l.search(&cfg.base_dn, Scope::Subtree, &filtro, ATRIBUTOS.to_vec()).await?.success()?;
     let Some(e) = r.into_iter().next() else { return Ok(None) };
-    let mut u = usuario_de(SearchEntry::construct(e));
+    let e = SearchEntry::construct(e);
+    let sid = e.bin_attrs.get("objectSid").and_then(|v| v.first()).cloned().or_else(|| e.attrs.get("objectSid").and_then(|v| v.first()).map(|s| s.clone().into_bytes()));
+    let rid = e.attrs.get("primaryGroupID").and_then(|v| v.first()).and_then(|v| v.parse::<u32>().ok());
+    let mut u = usuario_de(e);
+    let mut filtros = format!("(member:1.2.840.113556.1.4.1941:={})", ldap_escape(&u.dn));
+    if let Some(gsid) = sid.zip(rid).and_then(|(s, r)| sid_grupo_principal(&s, r)) {
+        let (r, _) = l.search(&cfg.base_dn, Scope::Subtree, &format!("(&(objectClass=group)(objectSid={gsid}))"), vec!["distinguishedName"]).await?.success()?;
+        if let Some(g) = r.into_iter().next() {
+            let dn = SearchEntry::construct(g).dn;
+            filtros += &format!("(distinguishedName={0})(member:1.2.840.113556.1.4.1941:={0})", ldap_escape(&dn));
+        }
+    }
     // grupos con la regla LDAP_MATCHING_RULE_IN_CHAIN (anidados)
-    let fg = format!("(&(objectClass=group)(member:1.2.840.113556.1.4.1941:={}))", ldap_escape(&u.dn));
+    let fg = format!("(&(objectClass=group)(|{filtros}))");
     if let Ok(res) = l.search(&cfg.base_dn, Scope::Subtree, &fg, vec!["cn", "sAMAccountName", "distinguishedName"]).await {
         if let Ok((gs, _)) = res.success() {
             for g in gs {
@@ -202,8 +246,8 @@ pub async fn buscar_usuario(cfg: &Config, l: &mut Ldap, usuario: &str) -> R<Opti
 pub fn rol_por_grupos(cfg: &Config, grupos: &[String]) -> Option<(String, Vec<String>)> {
     let tiene = |g: &str| {
         let g = g.trim();
-        let cn = g.strip_prefix("CN=").or_else(|| g.strip_prefix("cn=")).map(|x| x.split(',').next().unwrap_or(x)).unwrap_or(g);
-        grupos.iter().any(|x| x.eq_ignore_ascii_case(g) || x.eq_ignore_ascii_case(cn))
+        // un DN completo solo vale para ese grupo: en otra OU puede haber otro con el mismo nombre
+        grupos.iter().any(|x| x.to_lowercase() == g.to_lowercase())
     };
     let mapeados: Vec<&Mapeo> = cfg.grupos.iter().filter(|m| !m.grupo.trim().is_empty() && tiene(&m.grupo)).collect();
     if mapeados.iter().any(|m| m.rol == "superadmin") {
@@ -360,11 +404,107 @@ pub async fn login_windows(st: &Estado, cuenta: &str) -> R<i64> {
     entrar(st, &cfg, &u)
 }
 
+// ---------- detección ----------
+
+/// Modos de conexión, del más seguro al menos: (seguridad, sin comprobar el certificado).
+const MODOS: [(&str, bool); 4] = [("ldaps", false), ("starttls", false), ("ldaps", true), ("ninguna", false)];
+
+/// Lee el DN base sin credenciales. Sirve para saber si un controlador admite un modo de conexión.
+async fn raiz(servidor: &str, seguridad: &str, ignorar_cert: bool) -> R<String> {
+    let cfg = Config { servidor: servidor.into(), seguridad: seguridad.into(), ignorar_cert, ..Default::default() };
+    let mut l = cfg.conectar().await?;
+    let (r, _) = l.with_timeout(Duration::from_secs(6)).search("", Scope::Base, "(objectClass=*)", vec!["defaultNamingContext"]).await?.success()?;
+    let _ = l.unbind().await;
+    r.into_iter()
+        .next()
+        .and_then(|e| SearchEntry::construct(e).attrs.remove("defaultNamingContext"))
+        .and_then(|v| v.into_iter().next())
+        .ok_or_else(|| Fallo("No es un controlador de dominio".into()))
+}
+
+fn mejor_modo(admite: &[[bool; 4]]) -> usize {
+    (0..MODOS.len()).find(|j| admite.iter().any(|a| a[*j])).unwrap_or(3)
+}
+
+/// Propone la configuración: dominio del equipo, controladores del DNS (más los escritos a mano) y la conexión más segura.
+pub async fn detectar(dominio_pedido: &str, a_mano: &str) -> R<Value> {
+    let pedido = dominio_pedido.trim().to_lowercase();
+    let propio = dominio::dns();
+    let dom = if pedido.is_empty() { propio.clone() } else { pedido };
+    if dom.is_empty() {
+        return fallo("Este servidor no está en un dominio: escribe el nombre del dominio (por ejemplo empresa.local)");
+    }
+    if !dominio::valido(&dom) {
+        return fallo("El nombre del dominio no es válido");
+    }
+    let d2 = dom.clone();
+    let mut dcs = tokio::task::spawn_blocking(move || dominio::controladores(&d2)).await?;
+    for x in (Config { servidor: a_mano.to_lowercase(), ..Default::default() }).servidores() {
+        if !dominio::valido(&x) {
+            return fallo(format!("«{x}» no es un nombre de servidor válido"));
+        }
+        if !dcs.contains(&x) {
+            dcs.push(x);
+        }
+    }
+    if dcs.is_empty() {
+        return fallo(format!("El DNS no anuncia ningún controlador para {dom}: escríbelos a mano"));
+    }
+    let mut pruebas = tokio::task::JoinSet::new();
+    for (i, dc) in dcs.iter().enumerate() {
+        for (j, (s, ig)) in MODOS.iter().enumerate() {
+            let dc = dc.clone();
+            pruebas.spawn(async move { (i, j, raiz(&dc, s, *ig).await) });
+        }
+    }
+    let mut admite = vec![[false; 4]; dcs.len()];
+    let mut base = String::new();
+    while let Some(r) = pruebas.join_next().await {
+        if let (i, j, Ok(b)) = r? {
+            admite[i][j] = true;
+            base = b;
+        }
+    }
+    if base.is_empty() {
+        return fallo(format!("Ningún controlador de {dom} responde por LDAP ({})", dcs.join(", ")));
+    }
+    // manda la seguridad: se proponen solo los controladores que admiten el mejor modo disponible
+    let modo = mejor_modo(&admite);
+    let netbios = if dom == propio { dominio::netbios() } else { dom.split('.').next().unwrap_or("").to_uppercase() };
+    Ok(json!({
+        "dominio_dns": dom, "dominio": netbios, "base_dn": base, "seguridad": MODOS[modo].0, "ignorar_cert": MODOS[modo].1,
+        "controladores": dcs.iter().zip(&admite).map(|(n, a)| json!({ "nombre": n, "responde": a.contains(&true), "cifrado": a[..3].contains(&true), "cert_valido": a[0] || a[1], "propuesto": a[modo] })).collect::<Vec<_>>(),
+    }))
+}
+
+/// Grupos de seguridad del dominio, para elegirlos en la consola.
+pub async fn listar_grupos(st: &Estado) -> R<Value> {
+    let cfg = Config::leer(st);
+    let mut l = cfg.conectar_servicio().await?;
+    let filtro = "(&(objectCategory=group)(groupType:1.2.840.113556.1.4.803:=2147483648))";
+    let mut s = l
+        .streaming_search_with(ldap3::adapters::PagedResults::new(500), &cfg.base_dn, Scope::Subtree, filtro, vec!["cn", "distinguishedName", "description", "groupType"])
+        .await?;
+    let mut v: Vec<(String, Value)> = vec![];
+    while let Some(e) = s.next().await? {
+        let e = SearchEntry::construct(e);
+        let a = |k: &str| e.attrs.get(k).and_then(|v| v.first()).cloned().unwrap_or_default();
+        let tipo: i64 = a("groupType").parse().unwrap_or(0);
+        let ambito = if tipo & 8 != 0 { "Universal" } else if tipo & 4 != 0 { "Local de dominio" } else { "Global" };
+        let dn = if a("distinguishedName").is_empty() { e.dn.clone() } else { a("distinguishedName") };
+        v.push((a("cn").to_lowercase(), json!({ "nombre": a("cn"), "dn": dn, "descripcion": a("description"), "ambito": ambito })));
+    }
+    s.finish().await.success()?;
+    let _ = l.unbind().await;
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(Value::Array(v.into_iter().map(|x| x.1).collect()))
+}
+
 /// Prueba de conexión desde la consola.
 pub async fn probar(st: &Estado, usuario: Option<String>) -> R<Value> {
     let cfg = Config::leer(st);
     let mut l = cfg.conectar_servicio().await?;
-    let mut out = json!({ "conexion": format!("Conectado a {} con la cuenta de servicio", cfg.url()) });
+    let mut out = json!({ "conexion": format!("Conectado con la cuenta de servicio ({})", cfg.servidores().join(", ")) });
     let filtro = filtro_sync(&cfg);
     let base = if cfg.ou_sync.trim().is_empty() { cfg.base_dn.clone() } else { cfg.ou_sync.clone() };
     let mut n = 0usize;
@@ -484,7 +624,60 @@ pub fn config_json(st: &Estado) -> Value {
         "bind_usuario": c.bind_usuario, "bind_pass_puesta": !c.bind_pass.is_empty(), "sso": c.sso,
         "ou_sync": c.ou_sync, "filtro": c.filtro, "sync_activo": c.sync_activo, "sync_minutos": c.sync_minutos,
         "sync_bajas": c.sync_bajas, "grupos": c.grupos, "sync_ultima": ultima,
-        "dominio_equipo": std::env::var("USERDOMAIN").unwrap_or_default(),
-        "dns_equipo": std::env::var("USERDNSDOMAIN").unwrap_or_default(),
+        "dominio_equipo": dominio::netbios(),
+        "dns_equipo": dominio::dns(),
     })
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn cfg(grupos: &[(&str, &str, &[&str])]) -> Config {
+        Config { grupos: grupos.iter().map(|(g, r, p)| Mapeo { grupo: g.to_string(), rol: r.to_string(), permisos: p.iter().map(|x| x.to_string()).collect() }).collect(), ..Default::default() }
+    }
+    fn g(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn varios_controladores() {
+        let c = Config { servidor: "dc1.empresa.local, dc2.empresa.local;dc3".into(), ..Default::default() };
+        assert_eq!(c.servidores(), ["dc1.empresa.local", "dc2.empresa.local", "dc3"]);
+        assert_eq!(c.url("dc3"), "ldap://dc3:389");
+    }
+
+    #[test]
+    fn dn_no_vale_para_otro_grupo_con_el_mismo_nombre() {
+        let c = cfg(&[("CN=IT,OU=Grupos,DC=empresa,DC=local", "superadmin", &[])]);
+        assert!(rol_por_grupos(&c, &g(&["CN=IT,OU=Otra,DC=empresa,DC=local", "IT"])).is_none());
+        assert_eq!(rol_por_grupos(&c, &g(&["cn=it,ou=grupos,dc=empresa,dc=local"])).unwrap().0, "superadmin");
+    }
+
+    #[test]
+    fn nombre_y_suma_de_permisos() {
+        let c = cfg(&[("A", "personalizado", &["datos"]), ("B", "personalizado", &["datos", "prestamos"])]);
+        assert_eq!(rol_por_grupos(&c, &g(&["a", "b"])).unwrap().1, ["datos", "prestamos"]);
+        assert!(rol_por_grupos(&c, &g(&["C"])).is_none());
+    }
+
+    #[test]
+    fn se_prefiere_cifrar_con_menos_controladores() {
+        assert_eq!(MODOS[mejor_modo(&[[false, false, false, true], [false, false, true, true]])], ("ldaps", true));
+        assert_eq!(MODOS[mejor_modo(&[[false, false, false, true]])].0, "ninguna");
+    }
+
+    #[test]
+    fn sid_principal() {
+        let sid = [1, 2, 0, 0, 0, 0, 0, 5, 21, 0, 0, 0, 9, 0, 0, 0];
+        assert_eq!(sid_grupo_principal(&sid, 513).unwrap(), r"\01\02\00\00\00\00\00\05\15\00\00\00\01\02\00\00");
+        assert!(sid_grupo_principal(&[1, 2], 513).is_none());
+    }
+
+    /// Contra el dominio real del equipo, sin credenciales: cargo test -p inventario-servidor -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn detectar_dominio_real() {
+        println!("{:#}", detectar("", "").await.unwrap());
+    }
 }

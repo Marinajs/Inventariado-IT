@@ -2,7 +2,7 @@
 const T = window.__TAURI__;
 
 /** Órdenes que resuelve el propio programa (conexión, archivos locales); el resto van al servidor. */
-const LOCALES = new Set(['estado', 'conectar', 'aceptar_servidor', 'olvidar_servidor', 'login', 'sso', 'logout', 'abrir_adjunto', 'guardar_adjunto_como', 'copia_seguridad', 'exportar_excel', 'leer_excel', 'abrir_excel', 'abrir_consola']);
+const LOCALES = new Set(['estado', 'conectar', 'aceptar_servidor', 'olvidar_servidor', 'login', 'sso', 'logout', 'abrir_adjunto', 'guardar_adjunto_como', 'copia_seguridad', 'exportar_excel', 'leer_excel', 'abrir_excel', 'abrir_consola', 'admin', 'act_buscar', 'act_instalar_cliente', 'act_instalar_servidor']);
 
 export async function inv(cmd, args = {}) {
   try {

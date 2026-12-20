@@ -7,6 +7,8 @@ Inventario del departamento de IT con **instalación cliente/servidor**:
 
 Rust + SQLite + HTML/CSS/JS sin dependencias.
 
+📖 **[Manual completo](docs/MANUAL.md)**: instalación, uso, Directorio Activo, actualizaciones y cómo publicar versiones · [Cambios de cada versión](CHANGELOG.md)
+
 ## Qué hace
 
 | Pestaña | Contenido |
@@ -19,15 +21,16 @@ Rust + SQLite + HTML/CSS/JS sin dependencias.
 | **Gestión financiera** | Resumen por año (presupuesto frente a gasto por partida), proveedores (al pulsar uno se ven los dispositivos comprados con fecha y precio), presupuestos, costes y **licencias** (coste al mes y al año, web, usuario y contraseña cifrada con botones de ver y copiar). |
 | **Datos** | Gráficas (estado, estado por tipo, tipos, usuarios por departamento, altas y gasto de los últimos 12 meses; cada una con su tabla). **Exportar a Excel** eligiendo qué conjuntos y qué campos (todo, o por ejemplo nombre y S/N pero no el usuario). **Importar** desde Excel con emparejado de columnas y plantilla. |
 | **Histórico** | Todos los movimientos, filtrables por acción, persona y fechas. |
-| **Ajustes** | Empresa y logo de las hojas, condiciones de entrega, prefijo de código, dominio de Freshdesk, correo SMTP de avisos (con prueba), tipos de activo (emoji y color), quién entra en la app, servidor y copia de seguridad. |
+| **Ajustes** | Empresa y logo de las hojas, condiciones de entrega, prefijo de código, dominio de Freshdesk, correo SMTP de avisos (con prueba), tipos de activo (emoji y color), quién entra en la app, Directorio Activo, servidor y copia de seguridad. |
+| **Ayuda** | «Acerca de» con las versiones de la app y del servidor. El Súper Admin busca e instala actualizaciones en los dos. |
 
 ## Usuarios y Directorio Activo
 
 En la consola web del servidor (solo Súper Admin):
 
 - **Usuarios locales**: usuario y contraseña propios del inventario (Argon2). El primer Súper Admin se crea desde el propio servidor (`https://localhost:8443/admin`).
-- **Directorio Activo**: servidor, LDAP / StartTLS / LDAPS, DN base, cuenta de servicio de solo lectura y dominio NetBIOS.
-  - **Grupos → rol**: cada grupo del AD (por nombre o DN, también anidados) da un rol: Súper Admin, Admin o permisos personalizados. Quien no está en ningún grupo no entra.
+- **Directorio Activo** (se activa también desde Ajustes en la app): detecta el dominio y sus controladores, uno o varios, LDAP / StartTLS / LDAPS, DN base, cuenta de servicio de solo lectura y dominio NetBIOS.
+  - **Grupos → rol**: se listan los grupos de seguridad del dominio; cada uno (por nombre o DN, también anidados) da un rol: Súper Admin, Admin o permisos personalizados. Quien no está en ningún grupo no entra.
   - **Ajuste por usuario**: a una cuenta del AD se le pueden fijar los permisos a mano (en la consola o en la ficha del usuario, pestaña «Acceso y permisos»).
   - **Acceso con Windows (SSO)**: el cliente usa la sesión de Windows (Negotiate: Kerberos, o NTLM si se conecta por IP) y no pide contraseña. Requiere el servidor en el dominio.
   - **Sincronización**: cada X minutos crea y actualiza las fichas de usuario de una OU (o filtro LDAP) con nombre, correo, departamento, cargo y teléfono. Las cuentas deshabilitadas pasan a baja **sin tocar sus equipos** (queda en el histórico) y se reactivan si se vuelven a habilitar.
@@ -69,11 +72,17 @@ También se puede manejar desde la línea de órdenes: `inventario-servidor inst
 
 Instala `Inventario_<versión>_x64-setup.exe` en cada puesto de IT. La primera vez pide la dirección del servidor (por ejemplo `https://servidor:8443`). Si el certificado es el autofirmado del servidor, enseña su huella para compararla con la de la consola; si es de la CA de la empresa, conecta directamente.
 
+## Actualizaciones
+
+La app y el servidor buscan versiones nuevas en las publicaciones de este repositorio y las instalan solos. Cada versión va firmada (Ed25519) y no se instala nada sin la firma correcta. Si el servidor no arranca con la versión nueva, se repone la anterior. Detalles en el [manual](docs/MANUAL.md#5-actualizaciones).
+
 ## Compilar
+
+Las versiones oficiales las compila y publica GitHub Actions al subir una etiqueta `vX.Y.Z` ([cómo hacerlo](docs/MANUAL.md#7-publicar-una-versión-nueva)). Para compilar a mano:
 
 ```powershell
 cargo build --release -p inventario-servidor                    # servidor
-makensis /DVERSION=2.0.0 instalador\servidor.nsi                # instalador del servidor
+makensis /DVERSION=2.1.0 instalador\servidor.nsi                # instalador del servidor
 cd src-tauri; cargo tauri build                                  # cliente e instalador NSIS
 ```
 
