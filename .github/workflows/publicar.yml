@@ -9,6 +9,8 @@ permissions:
 concurrency: publicar
 jobs:
   publicar:
+    # Solo en el repositorio público: las apps descargan de ahí las versiones. En una copia privada se salta.
+    if: ${{ !github.event.repository.private }}
     runs-on: windows-2022
     timeout-minutes: 90
     defaults:
