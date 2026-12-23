@@ -1,5 +1,5 @@
 // Pestaña Datos: gráficas, exportación a Excel con elección de campos e importación.
-import { D, acc, inv, $, $$, esc, on, toast, puede, modal, fecha, euros, ESTADOS, estado, cat, persona, proveedor, activo, nomPersona, extras, colorDe, norm, dialogo, iso8601 } from './core.js';
+import { D, acc, inv, $, $$, esc, on, toast, puede, modal, fecha, euros, ESTADOS, estado, cat, persona, proveedor, activo, nomPersona, extras, colorDe, norm, dialogo, iso8601, simPersonaId, simLibres, simsDeActivo, telefono } from './core.js';
 
 let sub = null;
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -64,12 +64,26 @@ function graficas(c) {
   const altas = meses.map(m => ({ l: m.l, v: as.filter(a => (a.fecha_alta || '').startsWith(m.k)).length }));
   const gasto = meses.map(m => ({ l: m.l, v: as.filter(a => (a.fecha_compra || '').startsWith(m.k)).reduce((s, a) => s + (+a.precio || 0), 0) + (D.t.gastos || []).filter(g => (g.fecha || '').startsWith(m.k)).reduce((s, g) => s + (+g.importe || 0), 0) }));
   const eqPorUsuario = activos.length ? (as.filter(a => a.persona_id && persona(a.persona_id)?.activo).length / activos.length).toFixed(1).replace('.', ',') : '0';
+  // tarjetas SIM (solo con su permiso)
+  const ss = D.t.sims, st = simLibres();
+  const simsPor = ss ? [
+    { l: 'Con equipo y usuario', v: ss.filter(s => s.activo_id && simPersonaId(s)).length, c: '#0ea5e9' },
+    { l: 'Equipo sin usuario', v: ss.filter(s => s.activo_id && !simPersonaId(s)).length, c: '#7dd3fc' },
+    { l: 'Solo con usuario', v: ss.filter(s => !s.activo_id && s.persona_id).length, c: '#00a888' },
+    { l: 'Sin asignar', v: ss.filter(s => !s.activo_id && !s.persona_id).length, c: '#8b92a3' },
+    ...(st ? [{ l: 'Libres (sin línea)', v: Math.max(0, st.libres), c: '#0a9e62' }] : []),
+  ] : [];
+  const simDpto = new Map();
+  (ss || []).forEach(s => { const p = persona(simPersonaId(s)); if (p) { const d = p.departamento || 'Sin departamento'; simDpto.set(d, (simDpto.get(d) || 0) + 1); } });
+  const simsDpto = [...simDpto.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([l, v]) => ({ l, v, c: '#0ea5e9' }));
+  const prestables = as.filter(a => a.prestamo);
 
   c.innerHTML = `<div class="kpis">
     ${kpi('💻 Activos', as.length, '#2f5bd3', `${cats.length} tipos`)}
     ${kpi('👤 En uso', n(a => a.estado === 'En uso'), estado('En uso').c, pct(n(a => a.estado === 'En uso')), { estado: 'En uso' })}
     ${kpi('✅ Disponibles', n(a => a.estado === 'Disponible'), estado('Disponible').c, pct(n(a => a.estado === 'Disponible')), { estado: 'Disponible' })}
-    ${kpi('🔁 En préstamo', n(a => a.estado === 'Préstamo'), estado('Préstamo').c, venc ? `${venc} vencidos` : '', { estado: 'Préstamo' })}
+    ${kpi('🔁 En préstamo', n(a => a.estado === 'Préstamo'), estado('Préstamo').c, venc ? `${venc} vencidos` : `${prestables.filter(a => a.estado === 'Disponible').length} de préstamo libres`, { estado: 'Préstamo' })}
+    ${ss ? kpi('📶 Líneas SIM', ss.length, '#0ea5e9', st ? `${st.libres === 1 ? '1 tarjeta libre' : st.libres + ' tarjetas libres'}` : '') : ''}
     ${kpi('⚠️ Estropeados', n(a => a.estado === 'Estropeado'), estado('Estropeado').c, `${n(a => a.estado === 'Reparación')} en reparación`, { estado: 'Estropeado' })}
     ${kpi('👥 Usuarios activos', activos.length, '#00a888', `${ps.length - activos.length} de baja`)}
     ${kpi('📭 Sin equipo', activos.filter(p => !conEquipo.has(p.id)).length, '#8b92a3', `${eqPorUsuario} equipos por usuario`)}
@@ -81,12 +95,16 @@ function graficas(c) {
       ${panel('Activos por tipo', barras(cats.map(k => ({ l: k.l, v: k.total, c: k.c, ic: k.ic, ir: { categoria: k.id } }))), tablaDe(['Tipo', 'Activos'], cats.map(k => [k.l, k.total])))}
       ${panel('Usuarios activos por departamento', barras(porDpto), tablaDe(['Departamento', 'Usuarios'], porDpto.map(i => [i.l, i.v])))}
       ${panel('Usuarios', barras([{ l: 'Con equipo asignado', v: activos.filter(p => conEquipo.has(p.id)).length, c: '#257de0' }, { l: 'Sin equipo', v: activos.filter(p => !conEquipo.has(p.id)).length, c: '#8b92a3' }, { l: 'Con acceso a la app', v: ps.filter(p => p.login).length, c: '#e24d8b' }, { l: 'De baja', v: ps.length - activos.length, c: '#c3c8d4' }], { total: 0 }))}
+      ${ss ? panel('Tarjetas SIM', barras(simsPor, { total: 0 }), tablaDe(['Situación', 'Tarjetas'], simsPor.map(i => [i.l, i.v]))) : ''}
+      ${ss && simsDpto.length ? panel('Líneas SIM por departamento', barras(simsDpto), tablaDe(['Departamento', 'Líneas'], simsDpto.map(i => [i.l, i.v]))) : ''}
+      ${prestables.length ? panel('Equipos de préstamo', barras(ESTADOS.map(e => ({ l: e.n, v: prestables.filter(a => a.estado === e.n).length, c: e.c, ir: { prestamo: true } })).filter(i => i.v)), tablaDe(['Estado', 'Equipos'], ESTADOS.map(e => [e.n, prestables.filter(a => a.estado === e.n).length]).filter(f => f[1]))) : ''}
       ${panel('Altas de activos (últimos 12 meses)', columnas(altas), tablaDe(['Mes', 'Altas'], altas.map(i => [i.l, i.v])))}
       ${puede('finanzas') ? panel('Gasto en equipos y costes (últimos 12 meses)', columnas(gasto, { fmt: (v) => euros(v).replace(/,\d\d/, ''), color: '#f47230' }), tablaDe(['Mes', 'Gasto'], gasto.map(i => [i.l, euros(i.v)]))) : ''}
     </div>`;
   on(c, '[data-vt]', 'click', (e, b) => { const p = b.closest('.panel'); const t = p.querySelector('.vt').classList.toggle('hidden'); p.querySelector('.vg').classList.toggle('hidden', !t); b.textContent = t ? 'Ver tabla' : 'Ver gráfica'; });
   on(c, '[data-ir]', 'click', (e, b) => acc.ir('activos', JSON.parse(b.dataset.ir)));
 }
+
 
 // ================= exportar =================
 
@@ -97,7 +115,8 @@ function conjuntos() {
     activos: { l: '💻 Activos', filas: () => D.t.activos || [], cols: [
       ['codigo', 'Código'], ['nombre', 'Nombre'], ['cat', 'Tipo', a => cat(a.categoria_id).nombre], ['marca', 'Marca'], ['modelo', 'Modelo'], ['serial', 'Nº de serie'], ['estado', 'Estado'],
       ['persona', 'Asignado a', a => nomPersona(persona(a.persona_id))], ['p_usuario', 'Usuario (dominio)', a => persona(a.persona_id)?.usuario], ['p_dpto', 'Departamento', a => persona(a.persona_id)?.departamento],
-      ['ubicacion', 'Ubicación'], ['fecha_alta', 'Fecha de alta', a => fecha(a.fecha_alta)], ['ticket', 'Ticket Freshdesk'],
+      ['ubicacion', 'Ubicación'], ['fecha_alta', 'Fecha de alta', a => fecha(a.fecha_alta)], ['ticket', 'Ticket Freshdesk'], ['prestamo', 'Equipo de préstamo', a => a.prestamo ? 'Sí' : 'No'],
+      ...(D.t.sims ? [['lineas', 'Líneas SIM', a => simsDeActivo(a.id).map(s => telefono(s.numero)).join('; ')]] : []),
       ...(fin ? [['proveedor', 'Proveedor', a => proveedor(a.proveedor_id)?.nombre], ['fecha_compra', 'Fecha de compra', a => fecha(a.fecha_compra)], ['precio', 'Precio (€)'], ['garantia_hasta', 'Garantía hasta', a => fecha(a.garantia_hasta)]] : []),
       ['notas', 'Notas'], ['extras', 'Campos extra', a => ext(a.extras)]] },
     personas: { l: '👥 Usuarios', filas: () => D.t.personas || [], cols: [
@@ -106,6 +125,10 @@ function conjuntos() {
       ['n_eq', 'Nº de equipos', p => (D.t.activos || []).filter(a => a.persona_id === p.id).length], ['eqs', 'Equipos', p => (D.t.activos || []).filter(a => a.persona_id === p.id).map(a => `${a.nombre}${a.serial ? ' (' + a.serial + ')' : ''}`).join('; ')],
       ['acceso', 'Acceso a la app', p => p.login ? ({ superadmin: 'Súper Admin', admin: 'Admin' }[p.rol] || 'Personalizado') : ''], ['notas', 'Notas'], ['extras', 'Campos extra', p => ext(p.extras)]] },
   };
+  if (D.t.sims) c.sims = { l: '📶 Tarjetas SIM', filas: () => D.t.sims, cols: [
+    ['numero', 'Número', s => telefono(s.numero)], ['icc', 'ICC'], ['equipo', 'Equipo', s => activo(s.activo_id)?.nombre], ['codigo', 'Código del equipo', s => activo(s.activo_id)?.codigo],
+    ['persona', 'Usuario', s => nomPersona(persona(simPersonaId(s)))], ['dpto', 'Departamento', s => persona(simPersonaId(s))?.departamento], ['fecha_alta', 'Fecha de alta', s => fecha(s.fecha_alta)],
+    ['pin', 'PIN', null, true], ['puk', 'PUK', null, true], ['desbloqueo', 'Código de desbloqueo', null, true], ['notas', 'Notas'], ['extras', 'Campos extra', s => ext(s.extras)]] };
   if (D.t.prestamos) c.prestamos = { l: '🔁 Préstamos', filas: () => D.t.prestamos, cols: [['equipo', 'Equipo', p => activo(p.activo_id)?.nombre], ['serial', 'Nº de serie', p => activo(p.activo_id)?.serial], ['persona', 'Usuario', p => nomPersona(persona(p.persona_id))], ['desde', 'Desde', p => fecha(p.desde)], ['hasta', 'Hasta', p => fecha(p.hasta)], ['devuelto', 'Devuelto', p => fecha(p.devuelto)], ['estado', 'Estado', p => p.estado === 'activo' && p.hasta < D.hoy ? 'vencido' : p.estado], ['motivo', 'Motivo']] };
   if (D.t.proveedores) c.proveedores = { l: '🏢 Proveedores', filas: () => D.t.proveedores, cols: [['nombre', 'Nombre'], ['cif', 'CIF'], ['contacto', 'Contacto'], ['email', 'Correo'], ['telefono', 'Teléfono'], ['web', 'Web'], ['n', 'Nº de equipos', p => (D.t.activos || []).filter(a => a.proveedor_id === p.id).length], ['tot', 'Total equipos (€)', p => (D.t.activos || []).filter(a => a.proveedor_id === p.id).reduce((s, a) => s + (+a.precio || 0), 0)], ['notas', 'Notas']] };
   if (D.t.licencias) c.licencias = { l: '🔐 Licencias', filas: () => D.t.licencias, cols: [['nombre', 'Nombre'], ['proveedor', 'Proveedor', l => proveedor(l.proveedor_id)?.nombre], ['coste', 'Coste (€)'], ['periodo', 'Periodo', l => ({ mes: 'Mensual', 'año': 'Anual', unico: 'Único' }[l.periodo])], ['url', 'Web'], ['usuario', 'Usuario'], ['password', 'Contraseña', null, true], ['puestos', 'Puestos'], ['renovacion', 'Renovación', l => fecha(l.renovacion)], ['activa', 'Activa', l => l.activa ? 'Sí' : 'No'], ['notas', 'Notas']] };
@@ -128,6 +151,7 @@ function exportar(c) {
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px 16px">${cs[EX.ver].cols.map(([k, l, , sens]) => `<label class="check"><input type="checkbox" data-col="${k}" ${EX.cols[EX.ver].has(k) ? 'checked' : ''}> ${l}${sens ? ' 🔒' : ''}</label>`).join('')}</div>
       ${EX.ver === 'activos' ? `<div class="row" style="margin-top:14px"><span class="small muted">Solo activos en estado</span><select id="ex-est" style="width:180px"><option value="">Todos</option>${ESTADOS.map(e => `<option ${EX.est === e.n ? 'selected' : ''}>${e.n}</option>`).join('')}</select><span class="small muted">de tipo</span><select id="ex-cat" style="width:200px"><option value="">Todos</option>${(D.t.categorias || []).map(k => `<option value="${k.id}" ${+EX.cat === k.id ? 'selected' : ''}>${k.icono} ${esc(k.nombre)}</option>`).join('')}</select></div>` : ''}
       ${EX.ver === 'licencias' ? '<p class="small muted">🔒 La contraseña no se exporta salvo que marques su casilla.</p>' : ''}
+      ${EX.ver === 'sims' ? '<p class="small muted">🔒 El PIN, el PUK y el código de desbloqueo no se exportan salvo que marques sus casillas.</p>' : ''}
     </div></div></div>
     <div class="row" style="margin-top:16px"><span class="muted">Cada conjunto marcado sale en su propia hoja del Excel.</span><button class="btn pri right" id="ex-ir">⬇️ Descargar Excel</button></div>`;
   on(c, '[data-ver]', 'click', (e, b) => { if (e.target.matches('input')) return; EX.ver = b.dataset.ver; acc.repintar(); });

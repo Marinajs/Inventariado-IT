@@ -23,7 +23,7 @@ export const abrirURL = (u) => {
 };
 
 /** Datos en memoria: tablas, índices por id, configuración y operador. */
-export const D = { t: {}, ix: {}, cfg: {}, op: null, hoy: '', permisos: [], permisosAdmin: [], version: '' };
+export const D = { t: {}, ix: {}, cfg: {}, op: null, hoy: '', permisos: [], permisosAdmin: [], version: '', listas: [], simProveedor: null };
 /** Funciones que se registran unos módulos para otros (abrir fichas, re-pintar...). */
 export const acc = {};
 /** Fichas abiertas que deben repintarse cuando cambian los datos. */
@@ -33,6 +33,7 @@ export async function recargar() {
   const r = await inv('cargar');
   D.t = r.tablas; D.cfg = r.config; D.op = r.operador; D.hoy = r.hoy;
   D.permisos = r.permisos || []; D.permisosAdmin = r.permisos_admin || [];
+  D.listas = r.listas || []; D.simProveedor = r.sim_proveedor || null;
   D.ix = {};
   for (const [k, filas] of Object.entries(D.t)) D.ix[k] = new Map(filas.map(f => [f.id, f]));
 }
@@ -92,6 +93,65 @@ export function miniatura(a) {
   return a?.foto ? `<img class="thumb" src="${fotoURL(a.foto)}" alt="">` : `<span class="thumb">${cat(a?.categoria_id).icono || '📦'}</span>`;
 }
 export const extras = (j) => { try { const v = JSON.parse(j || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+
+// ---------- desplegables editables (Ajustes → Desplegables) ----------
+
+/** Valores de un desplegable, en su orden. */
+export const opciones = (lista) => (D.t.opciones || []).filter(o => o.lista === lista).map(o => o.valor);
+/** Opciones de un <select> de lista; el valor actual se conserva aunque ya no esté en la lista. */
+export function opcionesLista(lista, sel, vacia = '— Ninguna —') {
+  const vs = opciones(lista);
+  if (sel && !vs.includes(sel)) vs.push(sel);
+  return `<option value="">${vacia}</option>` + vs.map(v => `<option ${v === sel ? 'selected' : ''}>${esc(v)}</option>`).join('');
+}
+
+// ---------- líneas SIM ----------
+
+export const sim = (id) => id ? D.ix.sims?.get(+id) : null;
+/** Usuario de una línea: el del equipo en el que va o, si no va en ninguno, el suyo. */
+export const simPersonaId = (s) => s.activo_id ? (activo(s.activo_id)?.persona_id || null) : (s.persona_id || null);
+export const simsDeActivo = (aid) => (D.t.sims || []).filter(s => s.activo_id === aid);
+export const simsDePersona = (pid) => (D.t.sims || []).filter(s => simPersonaId(s) === pid);
+/** 600123456 → 600 12 34 56; los números con prefijo se dejan como vengan. */
+export const telefono = (n) => { const d = String(n || '').replace(/\s/g, ''); return /^\d{9}$/.test(d) ? d.replace(/(\d{3})(\d{2})(\d{2})(\d{2})/, '$1 $2 $3 $4') : String(n || ''); };
+/** Tarjetas SIM del proveedor que aún no tienen línea dada de alta. */
+export function simLibres() {
+  const total = parseInt(D.cfg.sim_total, 10);
+  return Number.isFinite(total) ? { total, libres: total - (D.t.sims || []).length } : null;
+}
+
+// ---------- iconos ----------
+
+export const ICONOS = [
+  ['Equipos', '🖥️ 💻 📺 🗄️ 🖨️ 📠 🖲️ 🕹️ 🎮 📼'],
+  ['Periféricos', '⌨️ 🖱️ 🎧 🎙️ 🔈 📷 📹 📽️ 🔌 🔋 💾 💿 📀'],
+  ['Móvil y red', '📱 📲 ☎️ 📞 📟 📶 📡 🛰️ 🌐 🔗'],
+  ['Oficina', '🗂️ 📁 📦 🧾 📋 🏷️ 🔖 ✏️ 🖊️ 📎 🗃️ 🪪'],
+  ['Herramientas', '🧰 🔧 🔨 🪛 ⚙️ 🔩 🧲 🔑 🗝️ 🔒 🛡️ 💡'],
+  ['Otros', '🚗 🚲 🪑 🖼️ ⏰ ⌚ 🎒 💼 🧳 ⭐ ❤️ ✅'],
+];
+/** Panel de iconos junto a un elemento: clic y cambiado. Devuelve el icono o null. */
+export function elegirIcono(ancla) {
+  // un segundo clic en el mismo botón lo cierra
+  const abierto = document.querySelector('.iconos-pop');
+  if (abierto) { const mismo = abierto._ancla === ancla; abierto._cerrar(null); if (mismo) return Promise.resolve(null); }
+  return new Promise((ok) => {
+    const pop = document.createElement('div');
+    pop.className = 'iconos-pop';
+    pop.innerHTML = ICONOS.map(([g, l]) => `<div class="ig">${g}</div><div class="il">${l.split(' ').map(i => `<button type="button" data-ic="${i}">${i}</button>`).join('')}</div>`).join('');
+    document.body.appendChild(pop);
+    const r = ancla.getBoundingClientRect();
+    pop.style.left = Math.max(10, Math.min(r.left, innerWidth - pop.offsetWidth - 10)) + 'px';
+    pop.style.top = (r.bottom + pop.offsetHeight + 6 > innerHeight ? Math.max(10, r.top - pop.offsetHeight - 6) : r.bottom + 6) + 'px';
+    const cerrar = (v) => { pop.remove(); document.removeEventListener('mousedown', fuera, true); document.removeEventListener('keydown', esc, true); ok(v); };
+    const fuera = (e) => { if (!pop.contains(e.target) && !ancla.contains(e.target)) cerrar(null); };
+    const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); cerrar(null); } };
+    pop._ancla = ancla; pop._cerrar = cerrar;
+    pop.addEventListener('click', (e) => { const b = e.target.closest('[data-ic]'); if (b) cerrar(b.dataset.ic); });
+    setTimeout(() => { document.addEventListener('mousedown', fuera, true); document.addEventListener('keydown', esc, true); }, 0);
+  });
+}
+
 export const ticketHTML = (t) => {
   if (!t) return '';
   const dom = (D.cfg.freshdesk_dominio || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -192,6 +252,7 @@ export function form(defs, v = {}) {
       case 'persona': inp = `<select name="${d.n}" data-num>${opcionesPersonas(val, { vacia: d.vacia || '— Nadie —' })}</select>`; break;
       case 'categoria': inp = `<select name="${d.n}" data-num>${opcionesCategorias(val)}</select>`; break;
       case 'proveedor': inp = `<select name="${d.n}" data-num>${opcionesProveedores(val)}</select>`; break;
+      case 'lista': inp = `<select name="${d.n}">${opcionesLista(d.lista, val, d.vacia)}</select>`; break;
       case 'check': return `<label class="check ${d.c || ''}"><input type="checkbox" name="${d.n}" ${val === 1 || val === true || val === '1' ? 'checked' : ''}> ${d.l}</label>`;
       case 'number': inp = `<input type="number" step="${d.step || 'any'}" name="${d.n}" value="${esc(val)}" ${ph}>`; break;
       default: inp = `<input type="${d.t || 'text'}" name="${d.n}" value="${esc(val)}" ${ph} ${d.dl ? `list="dl-${d.n}"` : ''}>${d.dl ? `<datalist id="dl-${d.n}">${d.dl.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;

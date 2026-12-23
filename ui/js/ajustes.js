@@ -1,8 +1,15 @@
 // Ajustes (Súper Admin): empresa, correo de avisos, categorías, accesos, servidor y copias.
 import { panelAd, activarAd } from './ajustes-ad.js';
-import { D, acc, inv, $, $$, esc, on, toast, modal, confirmar, form, leerForm, fotoPick, activarFoto, dialogo, nomPersona, avatar, opcionesPersonas, PALETA, conAcceso } from './core.js';
+import { D, acc, inv, $, $$, esc, on, toast, modal, confirmar, pedir, form, leerForm, fotoPick, activarFoto, dialogo, nomPersona, avatar, opcionesPersonas, PALETA, conAcceso, puede, opciones, simLibres, elegirIcono } from './core.js';
 
 export function render(el) {
+  // quien solo puede tocar los desplegables ve solo ese apartado
+  if (!puede('ajustes')) {
+    el.innerHTML = `<div class="cabecera"><div><h1>Ajustes</h1><div class="sub">Se guardan en el servidor: valen para todos los puestos</div></div></div>
+      <div class="charts" style="grid-template-columns:repeat(auto-fill,minmax(480px,1fr))">${panelDesplegables()}</div>`;
+    activarDesplegables(el);
+    return;
+  }
   const c = D.cfg;
   const accesos = (D.t.personas || []).filter(p => conAcceso(p)).sort((a, b) => nomPersona(a).localeCompare(nomPersona(b)));
   const ROL = { superadmin: 'Súper Admin', admin: 'Admin', personalizado: 'Personalizado' };
@@ -30,6 +37,10 @@ export function render(el) {
       <p class="small muted">Los avisos los envía el servidor (lo revisa cada 10 minutos), como mucho uno al día por préstamo.</p></div></div>
 
     <div class="panel"><div class="ph"><h3>🏷️ Tipos de activo</h3><button class="btn sm right" id="n-cat">＋ Tipo</button></div><div class="pb lista" id="cats"></div></div>
+
+    ${panelDesplegables()}
+
+    ${panelSim()}
 
     <div class="panel"><div class="ph"><h3>🔑 Quién entra en la app</h3><button class="btn sm right" id="n-acc">＋ Dar acceso…</button></div><div class="pb lista">
       ${accesos.map(p => `<div class="item click" data-p="${p.id}">${avatar(p)}<div class="grow"><b>${esc(nomPersona(p))}</b><div class="small muted">${p.origen === 'ad' ? `Directorio Activo «${esc(p.ad_sam || '')}»${p.permisos_manual ? ' · permisos a mano' : ' · por grupos'}` : `Usuario local «${esc(p.login)}»`}${p.activo ? '' : ' · de baja (no puede entrar)'}</div></div><span class="tag">${ROL[p.rol] || p.rol}</span>${p.rol !== 'superadmin' ? `<span class="small muted">${JSON.parse(p.permisos || '[]').length} permisos</span>` : ''}</div>`).join('')}
@@ -60,6 +71,12 @@ export function render(el) {
   };
   pintarCats($('#cats', el));
   $('#n-cat', el).onclick = () => formCat();
+  activarDesplegables(el);
+  $('#g-sim', el).onclick = async () => {
+    const v = leerForm($('#f-sim', el));
+    if (v.sim_total !== null && (v.sim_total < 0 || !Number.isInteger(v.sim_total))) return toast('El número de tarjetas debe ser un entero', 'error');
+    await guardar({ sim_total: v.sim_total ?? '', ...(D.t.proveedores ? { sim_proveedor_id: v.sim_proveedor_id ?? '' } : {}) });
+  };
   on(el, '[data-p]', 'click', (e, i) => acc.abrirPersona(+i.dataset.p, 'acceso'));
   $('#n-acc', el).onclick = () => {
     modal({
@@ -99,12 +116,98 @@ function pintarCats(el) {
   on(el, '[data-cat]', 'click', (e, i) => formCat(+i.dataset.cat));
 }
 
+// ================= tarjetas SIM =================
+
+function panelSim() {
+  const c = D.cfg, st = simLibres();
+  const provs = D.t.proveedores ? D.t.proveedores.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)) : null;
+  return `<div class="panel"><div class="ph"><h3>📶 Tarjetas SIM</h3></div><div class="pb"><div class="form" id="f-sim">
+    <label class="f"><span>Tarjetas que nos han dado</span><input type="number" name="sim_total" min="0" step="1" value="${esc(c.sim_total || '')}" placeholder="Ej.: 20"></label>
+    <div class="c3 small muted" style="align-self:end;padding-bottom:9px">${st ? `Hay ${(D.t.sims || []).length} líneas dadas de alta: quedan <b>${st.libres}</b> libres.` : 'Las libres son estas menos las líneas dadas de alta.'}</div>
+    ${provs ? `<label class="f c4"><span>Proveedor que nos las facilita (su nombre, contacto, correo y web salen en la pestaña Tarjetas SIM)</span><select name="sim_proveedor_id" data-num><option value="">— Ninguno —</option>${provs.map(p => `<option value="${p.id}" ${String(p.id) === String(c.sim_proveedor_id) ? 'selected' : ''}>${esc(p.nombre)}${p.contacto ? ' · ' + esc(p.contacto) : ''}${p.email ? ' · ' + esc(p.email) : ''}</option>`).join('')}</select></label>`
+      : '<p class="c4 small muted" style="margin:0">Para elegir el proveedor hace falta el permiso de Gestión financiera.</p>'}
+    </div><div class="row" style="margin-top:12px"><button class="btn pri" id="g-sim">Guardar</button><span class="small muted">El contacto se edita en Gestión financiera → Proveedores.</span></div></div></div>`;
+}
+
+// ================= desplegables =================
+
+let listaSel = 'documento';
+const USOS = {
+  documento: (v) => (D.t.adjuntos || []).filter(a => a.tipo === v).length,
+  ubicacion: (v) => (D.t.activos || []).filter(a => a.ubicacion === v).length + (D.t.personas || []).filter(p => p.ubicacion === v).length,
+  departamento: (v) => (D.t.personas || []).filter(p => p.departamento === v).length,
+  cargo: (v) => (D.t.personas || []).filter(p => p.cargo === v).length,
+};
+const AYUDA_LISTA = {
+  documento: 'Tipo que se elige al adjuntar un documento a un activo, una ficha, un proveedor o una línea.',
+  ubicacion: 'Desplegable «Ubicación» de los activos y de las fichas de usuario: sedes, plantas, salas…',
+  departamento: 'Sugerencias al escribir el departamento de una ficha (las cuentas del Directorio Activo traen el suyo).',
+  cargo: 'Sugerencias al escribir el cargo de una ficha.',
+};
+
+function panelDesplegables() {
+  if (!(puede('desplegables_crear') || puede('desplegables_eliminar') || puede('ajustes'))) return '';
+  return `<div class="panel" id="p-desp"><div class="ph"><h3>📋 Desplegables</h3></div><div class="pb" id="desp"></div></div>`;
+}
+
+function activarDesplegables(el) {
+  const z = $('#desp', el); if (!z) return;
+  const crear = puede('desplegables_crear'), quitar = puede('desplegables_eliminar');
+  const filas = () => (D.t.opciones || []).filter(o => o.lista === listaSel);
+  const pintar = () => {
+    if (!D.listas.some(l => l[0] === listaSel)) listaSel = D.listas[0]?.[0];
+    const fs = filas();
+    z.innerHTML = `<div class="chips">${D.listas.map(([k, l]) => `<span class="chip ${k === listaSel ? 'on' : ''}" data-lista="${k}" style="${k === listaSel ? 'background:var(--side)' : ''}">${esc(l)} <span class="n">${opciones(k).length}</span></span>`).join('')}</div>
+      <p class="small muted" style="margin:0 0 10px">${AYUDA_LISTA[listaSel] || ''}</p>
+      ${crear ? `<div class="row" style="margin-bottom:10px"><input type="text" id="op-nueva" placeholder="Nueva opción…"><button class="btn pri" id="op-add">＋ Añadir</button></div>` : ''}
+      <div class="lista" style="max-height:330px;overflow:auto">${fs.map((o, i) => { const n = USOS[listaSel]?.(o.valor) || 0; return `<div class="opc" data-op="${o.id}"><span title="${esc(o.valor)}">${esc(o.valor)}</span><span class="n">${n ? `${n} en uso` : ''}</span>
+        ${crear ? `<button class="mini" data-mover="-1" ${i ? '' : 'disabled'} title="Subir">▲</button><button class="mini" data-mover="1" ${i < fs.length - 1 ? '' : 'disabled'} title="Bajar">▼</button><button class="mini" data-renombrar title="Cambiar el texto">✏️</button>` : ''}
+        ${quitar ? '<button class="mini" data-quitar title="Quitar de la lista">🗑</button>' : ''}</div>`; }).join('') || '<div class="muted small">La lista está vacía.</div>'}</div>
+      ${!crear && !quitar ? '<p class="small muted">Para cambiar las listas hace falta el permiso «Desplegables» en Acceso y permisos.</p>' : ''}`;
+    const inp = $('#op-nueva', z);
+    const add = async () => {
+      const v = inp.value.trim(); if (!v) return inp.focus();
+      try { await inv('guardar', { tabla: 'opciones', datos: { lista: listaSel, valor: v } }); await acc.refrescar(); toast(`«${v}» añadido`); setTimeout(() => $('#op-nueva')?.focus(), 30); }
+      catch (e) { toast(e.message, 'error'); }
+    };
+    $('#op-add', z)?.addEventListener('click', add);
+    inp?.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+  };
+  on(z, '[data-lista]', 'click', (e, c) => { listaSel = c.dataset.lista; pintar(); });
+  on(z, '[data-mover]', 'click', async (e, b) => {
+    const fs = filas(), i = fs.findIndex(o => o.id === +b.closest('[data-op]').dataset.op), j = i + +b.dataset.mover;
+    if (i < 0 || j < 0 || j >= fs.length) return;
+    [fs[i], fs[j]] = [fs[j], fs[i]];
+    try { for (const [k, o] of fs.entries()) if (o.orden !== k) await inv('guardar', { tabla: 'opciones', datos: { id: o.id, orden: k } }); await acc.refrescar(); }
+    catch (er) { toast(er.message, 'error'); }
+  });
+  on(z, '[data-renombrar]', 'click', async (e, b) => {
+    const o = D.ix.opciones.get(+b.closest('[data-op]').dataset.op), n = USOS[listaSel]?.(o.valor) || 0;
+    const v = await pedir('Cambiar opción', [{ n: 'valor', l: 'Texto', req: true, c: 'c4' }, ...(n ? [{ t: 'html', c: 'c4', html: `<p class="small muted" style="margin:0">Se cambiará también en los ${n} registros que la usan.</p>` }] : [])], { valor: o.valor }, { boton: 'Guardar' });
+    if (!v) return;
+    try { await inv('guardar', { tabla: 'opciones', datos: { id: o.id, valor: v.valor } }); await acc.refrescar(); toast('Opción cambiada'); } catch (er) { toast(er.message, 'error'); }
+  });
+  on(z, '[data-quitar]', 'click', async (e, b) => {
+    const o = D.ix.opciones.get(+b.closest('[data-op]').dataset.op), n = USOS[listaSel]?.(o.valor) || 0;
+    if (!await confirmar(`¿Quitar «${esc(o.valor)}» de la lista?${n ? ` Los ${n} registros que la usan la conservan, pero ya no se podrá elegir.` : ''}`, { peligro: true, si: 'Quitar' })) return;
+    try { await inv('eliminar', { tabla: 'opciones', id: o.id }); await acc.refrescar(); toast('Opción quitada'); } catch (er) { toast(er.message, 'error'); }
+  });
+  pintar();
+}
+
+// ================= tipos de activo =================
+
 function formCat(id = null) {
   const c = id ? D.ix.categorias.get(id) : { icono: '📦', color: PALETA[(D.t.categorias || []).length % PALETA.length], orden: (D.t.categorias || []).length };
-  const defs = [{ n: 'icono', l: 'Icono (emoji)' }, { n: 'nombre', l: 'Nombre', req: true, c: 'c2' }, { t: 'html', c: '', html: `<label class="f"><span>Color</span><input type="color" name="color" value="${esc(c.color || '#888888')}" style="height:38px;width:100%;border:1px solid var(--line);border-radius:9px"></label>` }, { n: 'orden', l: 'Orden', t: 'number', step: '1' }];
-  modal({
-    titulo: id ? 'Editar tipo de activo' : 'Nuevo tipo de activo', ancho: 560, cuerpo: `<div class="form">${form(defs, c)}</div><p class="small muted">Ideas de iconos: 🖥️ 💻 🖵 ⌨️ 🖱️ 🎧 📱 📲 🖨️ 🔌 🗄️ 📷 📽️ 🎙️ 🔋 💾 🧰</p>`,
+  const defs = [{ t: 'html', c: '', html: `<label class="f"><span>Icono</span><button type="button" class="icono-btn" id="ic-btn" title="Elegir icono"><span id="ic-ver">${esc(c.icono || '📦')}</span><small>cambiar</small></button><input type="hidden" name="icono" value="${esc(c.icono || '📦')}"></label>` }, { n: 'nombre', l: 'Nombre', req: true, c: 'c2' }, { t: 'html', c: '', html: `<label class="f"><span>Color</span><input type="color" name="color" value="${esc(c.color || '#888888')}" style="height:38px;width:100%;border:1px solid var(--line);border-radius:9px"></label>` }, { n: 'orden', l: 'Orden', t: 'number', step: '1' }];
+  const m = modal({
+    titulo: id ? 'Editar tipo de activo' : 'Nuevo tipo de activo', ancho: 560, cuerpo: `<div class="form">${form(defs, c)}</div><p class="small muted">Pulsa el icono para elegir otro. Si no está el que buscas, escríbelo o pégalo aquí: <input type="text" id="ic-otro" style="width:90px;display:inline-block;padding:3px 8px" placeholder="emoji"></p>`,
     botones: [...(id ? [{ t: '🗑 Eliminar', cls: 'peligro', izq: true, fn: async () => { await inv('eliminar', { tabla: 'categorias', id }); await acc.refrescar(); } }] : []), { t: 'Cancelar' },
       { t: 'Guardar', cls: 'pri', fn: async (m) => { const v = leerForm(m.body, defs); if (!v) return false; if (id) v.id = id; await inv('guardar', { tabla: 'categorias', datos: v }); await acc.refrescar(); } }],
   });
+  // clic en el icono: panel de iconos y cambiado
+  const poner = (ic) => { if (!ic) return; m.body.querySelector('[name=icono]').value = ic; m.body.querySelector('#ic-ver').textContent = ic; };
+  const btn = m.body.querySelector('#ic-btn');
+  btn.onclick = async () => poner(await elegirIcono(btn));
+  m.body.querySelector('#ic-otro').addEventListener('input', (e) => poner(e.target.value.trim()));
 }

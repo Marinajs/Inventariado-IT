@@ -1,5 +1,5 @@
 // Arranque, pantallas de acceso, navegación y búsqueda global.
-import { D, acc, FICHAS, inv, $, $$, esc, on, toast, puede, recargar, modal, form, leerForm, dialogo, nomPersona, avatar, miniatura, badgeEstado, norm, abrirURL } from './core.js';
+import { D, acc, FICHAS, inv, $, $$, esc, on, toast, puede, recargar, modal, form, leerForm, dialogo, nomPersona, avatar, miniatura, badgeEstado, norm, abrirURL, telefono } from './core.js';
 import * as inicio from './inicio.js';
 import * as activos from './activos.js';
 import * as personas from './personas.js';
@@ -9,17 +9,19 @@ import * as datos from './datos.js';
 import * as historico from './historico.js';
 import * as ajustes from './ajustes.js';
 import * as ayuda from './ayuda.js';
+import * as sims from './sims.js';
 
-const VISTAS = { inicio, activos, personas, prestamos, finanzas, datos, historico, ajustes, ayuda };
+const VISTAS = { inicio, activos, personas, prestamos, sims, finanzas, datos, historico, ajustes, ayuda };
 const NAVS = [
   { k: 'inicio', l: 'Inicio', i: '🏠', c: '#2f5bd3' },
   { k: 'activos', l: 'Activos', i: '💻', c: '#257de0' },
   { k: 'personas', l: 'Fichas de usuario', i: '👥', c: '#00a888' },
   { k: 'prestamos', l: 'Préstamos', i: '🔁', c: '#6a4ce2', ok: () => puede('prestamos') },
+  { k: 'sims', l: 'Tarjetas SIM', i: '📶', c: '#0ea5e9', ok: () => puede('sims') },
   { k: 'finanzas', l: 'Gestión financiera', i: '💶', c: '#d28e05', ok: () => puede('finanzas') || puede('licencias') },
   { k: 'datos', l: 'Datos', i: '📊', c: '#f47230', ok: () => puede('datos') || puede('exportar') || puede('importar') },
   { k: 'historico', l: 'Histórico', i: '🕘', c: '#e24d8b', ok: () => puede('historico') },
-  { k: 'ajustes', l: 'Ajustes', i: '⚙️', c: '#6b7280', ok: () => puede('ajustes') },
+  { k: 'ajustes', l: 'Ajustes', i: '⚙️', c: '#6b7280', ok: () => puede('ajustes') || puede('desplegables_crear') || puede('desplegables_eliminar') },
   { k: 'ayuda', l: 'Ayuda', i: '❓', c: '#0891b2' },
 ];
 let actual = 'inicio';
@@ -256,7 +258,10 @@ function buscar() {
   if (!t) { res.classList.add('hidden'); return; }
   const as = (D.t.activos || []).filter(a => norm([a.nombre, a.serial, a.codigo, a.marca, a.modelo, a.ticket].join(' ')).includes(t)).slice(0, 8);
   const ps = (D.t.personas || []).filter(p => norm([p.nombre, p.apellidos, p.usuario, p.email, p.departamento].join(' ')).includes(t)).slice(0, 6);
+  const cifras = t.replace(/\D/g, '');
+  const ss = (D.t.sims || []).filter(s => (cifras.length >= 3 && String(s.numero || '').replace(/\D/g, '').includes(cifras)) || norm(s.icc).includes(t)).slice(0, 5);
   const items = [
+    ...ss.map(s => { const a = D.ix.activos.get(s.activo_id), p = D.ix.personas.get(s.activo_id ? a?.persona_id : s.persona_id); return `<div class="res" data-s="${s.id}"><span class="thumb">📶</span><div class="grow"><b>${esc(telefono(s.numero))}</b><div class="small muted">${a ? esc(a.nombre) : 'Sin equipo'}${p ? ' · ' + esc(nomPersona(p)) : ''}</div></div><span class="tag">Línea SIM</span></div>`; }),
     ...as.map(a => `<div class="res" data-a="${a.id}">${miniatura(a)}<div class="grow"><div><b>${esc(a.nombre)}</b> <span class="muted small">${esc(a.codigo || '')}</span></div><div class="small muted">${a.serial ? 'S/N ' + esc(a.serial) : ''} ${a.persona_id ? '· ' + esc(nomPersona(D.ix.personas.get(a.persona_id))) : ''}</div></div>${badgeEstado(a.estado)}</div>`),
     ...ps.map(p => `<div class="res" data-p="${p.id}">${avatar(p)}<div class="grow"><b>${esc(nomPersona(p))}</b><div class="small muted">${esc(p.usuario || '')} ${p.departamento ? '· ' + esc(p.departamento) : ''}</div></div>${p.activo ? '' : '<span class="tag">Baja</span>'}</div>`),
   ];
@@ -268,7 +273,7 @@ function marcar() { $$('.res', res).forEach((r, i) => r.classList.toggle('sel', 
 function elegir(r) {
   if (!r) return;
   res.classList.add('hidden'); q.value = '';
-  if (r.dataset.a) acc.abrirActivo(+r.dataset.a); else acc.abrirPersona(+r.dataset.p);
+  if (r.dataset.a) acc.abrirActivo(+r.dataset.a); else if (r.dataset.s) acc.abrirSim(+r.dataset.s); else acc.abrirPersona(+r.dataset.p);
 }
 q.addEventListener('input', buscar);
 q.addEventListener('focus', buscar);

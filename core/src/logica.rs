@@ -142,8 +142,21 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
                 }
                 Ok((t, config_publica(c, op)?))
             })?;
+            // quien lleva las SIM ve el contacto de su proveedor aunque no tenga acceso a Finanzas
+            let sim_proveedor = if op.puede("sims") {
+                st.con(|c| {
+                    let id: i64 = db::cfg(c, "sim_proveedor_id").parse().unwrap_or(0);
+                    Ok(db::fila(c, "proveedores", id)?.map(|mut f| {
+                        f.retain(|k, _| ["id", "nombre", "contacto", "email", "telefono", "web"].contains(&k.as_str()));
+                        f
+                    }))
+                })?
+            } else {
+                None
+            };
             Ok(json!({
-                "tablas": tablas, "config": config, "operador": op, "hoy": hoy(),
+                "tablas": tablas, "config": config, "operador": op, "hoy": hoy(), "sim_proveedor": sim_proveedor,
+                "listas": db::LISTAS,
                 "permisos": PERMISOS.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>(),
                 "permisos_admin": PERMISOS_ADMIN,
             }))
@@ -248,6 +261,12 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
             let aid: Option<i64> = opt(a, "activo_id")?;
             let pid: Option<i64> = opt(a, "persona_id")?;
             let ent: Option<String> = opt(a, "entidad")?;
+            // historial de una sola línea SIM (sus cambios y sus documentos)
+            if let Some(sid) = opt::<i64>(a, "sim_id")? {
+                exige(op, "sims")?;
+                let v = st.con(|c| db::filas(c, "SELECT * FROM historico WHERE entidad IN ('línea SIM','sim') AND entidad_id=? ORDER BY id DESC LIMIT ?", &[SV::Integer(sid), SV::Integer(lim)]))?;
+                return Ok(json!(v));
+            }
             let v = st.con(|c| match (aid, pid, ent) {
                 (Some(x), _, _) => db::filas(c, "SELECT * FROM historico WHERE activo_id=? ORDER BY id DESC LIMIT ?", &[SV::Integer(x), SV::Integer(lim)]),
                 (_, Some(x), _) => db::filas(c, "SELECT * FROM historico WHERE persona_id=? ORDER BY id DESC LIMIT ?", &[SV::Integer(x), SV::Integer(lim)]),
@@ -318,7 +337,10 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
             let eid: i64 = arg(a, "entidad_id")?;
             let nombre: String = arg(a, "nombre")?;
             let tipo: String = opt(a, "tipo")?.unwrap_or_default();
-            if !["activo", "persona", "proveedor", "licencia", "prestamo", "gasto"].contains(&entidad.as_str()) {
+            if entidad == "sim" {
+                exige(op, "sims")?;
+            }
+            if !["activo", "persona", "proveedor", "licencia", "prestamo", "gasto", "sim"].contains(&entidad.as_str()) {
                 return fallo("Destino de adjunto no válido");
             }
             let bytes = decodificar(&arg::<String>(a, "datos")?)?;
@@ -343,6 +365,9 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
             let h = st.con(|c| {
                 let f = db::fila(c, "adjuntos", id)?.ok_or_else(|| Fallo("El adjunto no existe".into()))?;
                 let s = |k: &str| f.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                if s("entidad") == "sim" {
+                    exige(op, "sims")?;
+                }
                 let eid = f.get("entidad_id").and_then(|v| v.as_i64()).unwrap_or(0);
                 c.execute("DELETE FROM adjuntos WHERE id=?", [id])?;
                 let (x, y) = ap(&s("entidad"), eid);
@@ -356,7 +381,11 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
         "adjunto_info" => {
             let id: i64 = arg(a, "id")?;
             st.con(|c| {
-                let (archivo, nombre): (String, String) = c.query_row("SELECT archivo, COALESCE(nombre,'') FROM adjuntos WHERE id=?", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                let (archivo, nombre, entidad): (String, String, String) =
+                    c.query_row("SELECT archivo, COALESCE(nombre,''), entidad FROM adjuntos WHERE id=?", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                if entidad == "sim" {
+                    exige(op, "sims")?;
+                }
                 Ok(json!({ "archivo": archivo, "nombre": nombre }))
             })
         }

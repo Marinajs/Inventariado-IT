@@ -2,7 +2,7 @@
 import {
   D, acc, FICHAS, inv, $, $$, esc, on, toast, puede, modal, confirmar, form, leerForm, fecha, ESTADOS, badgeEstado, tagCat, cat,
   persona, activo, nomPersona, nomActivo, avatar, miniatura, extras, extrasHTML, activarExtras, leerExtras, fotoPick, activarFoto,
-  verImagen, fotoURL, colorDe, norm, opcionesPersonas, ordenar, th, activarOrden, conAcceso,
+  verImagen, fotoURL, colorDe, norm, opcionesPersonas, ordenar, th, activarOrden, conAcceso, opciones, simsDePersona, simsDeActivo, telefono,
 } from './core.js';
 import { tabAdjuntos, tabHistorial, dialogoAsignar, dialogoEstado, pestañas, adjuntosDe } from './comunes.js';
 import { hojaEntrega } from './hoja.js';
@@ -99,6 +99,7 @@ export function abrirPersona(id, tabInicial) {
   m.body.addEventListener('click', async (e) => {
     const p = D.ix.personas.get(id);
     if (e.target.id === 'ver-foto') return verImagen(fotoURL(p.foto));
+    const sm = e.target.closest('[data-sim]'); if (sm && !e.target.closest('button')) return acc.abrirSim?.(+sm.dataset.sim);
     const ac = e.target.closest('[data-activo]'); if (ac && !e.target.closest('button')) return acc.abrirActivo(+ac.dataset.activo);
     const pr = e.target.closest('[data-prest]'); if (pr) return acc.abrirPrestamo?.(+pr.dataset.prest);
     const q = e.target.closest('[data-q]');
@@ -123,9 +124,14 @@ export function abrirPersona(id, tabInicial) {
 acc.abrirPersona = abrirPersona;
 
 function pintarEquipos(el, p, eq) {
-  el.innerHTML = eq.length ? `<div class="lista">${eq.map(a => `<div class="item click" data-activo="${a.id}">${miniatura(a)}<div class="grow"><b>${esc(a.nombre)}</b> <span class="small muted mono">${esc(a.codigo || '')}</span><div class="small muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))} ${a.serial ? '· S/N ' + esc(a.serial) : ''}</div></div>${tagCat(a.categoria_id)} ${badgeEstado(a.estado)}
+  const conLineas = !!D.t.sims;
+  const lineaDe = (a) => conLineas ? simsDeActivo(a.id).map(s => `<span class="linea" data-sim="${s.id}" title="Línea SIM de este equipo">📶 ${esc(telefono(s.numero))}</span>`).join('') : '';
+  // líneas que tiene la persona sin ir en un equipo suyo
+  const sueltas = conLineas ? simsDePersona(p.id).filter(s => !s.activo_id) : [];
+  el.innerHTML = (eq.length ? `<div class="lista">${eq.map(a => `<div class="item click deco" data-activo="${a.id}" style="--c:${cat(a.categoria_id).color || '#8b92a3'}">${miniatura(a)}<div class="grow"><b>${esc(a.nombre)}</b> <span class="small muted mono">${esc(a.codigo || '')}</span><div class="small muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))} ${a.serial ? '· S/N ' + esc(a.serial) : ''}</div></div>${lineaDe(a)}${tagCat(a.categoria_id)} ${badgeEstado(a.estado)}
     ${puede('asignar') ? `<button class="btn sm" data-q="lib:${a.id}" title="Reasignar o liberar">👤</button><button class="btn sm" data-q="est:${a.id}" title="Cambiar estado">🎨</button>` : ''}</div>`).join('')}</div>`
-    : `<div class="vacio" style="padding:24px"><div class="e">📭</div>No tiene equipos asignados</div>`;
+    : `<div class="vacio" style="padding:24px"><div class="e">📭</div>No tiene equipos asignados</div>`) +
+    (sueltas.length ? `<h3 style="margin:16px 0 8px">📶 Líneas sin equipo</h3><div class="lista">${sueltas.map(s => `<div class="item click deco" data-sim="${s.id}" style="--c:#0ea5e9"><span class="thumb">📶</span><div class="grow"><b>${esc(telefono(s.numero))}</b><div class="small muted">${s.icc ? 'ICC ' + esc(s.icc) : 'Tarjeta SIM'}</div></div></div>`).join('')}</div>` : '');
 }
 
 /** Elegir varios equipos disponibles y asignárselos a la persona. */
@@ -264,13 +270,14 @@ function pintarAccesoAd(el, p) {
 
 export function formPersona(id = null) {
   const p = id ? D.ix.personas.get(id) : { fecha_alta: D.hoy, activo: 1 };
-  const dptos = [...new Set((D.t.personas || []).map(x => x.departamento).filter(Boolean))].sort();
-  const cargos = [...new Set((D.t.personas || []).map(x => x.cargo).filter(Boolean))].sort();
+  // sugerencias de los desplegables de Ajustes; se puede escribir otro (las cuentas del AD traen el suyo)
+  const dptos = opciones('departamento').length ? opciones('departamento') : [...new Set((D.t.personas || []).map(x => x.departamento).filter(Boolean))].sort();
+  const cargos = opciones('cargo').length ? opciones('cargo') : [...new Set((D.t.personas || []).map(x => x.cargo).filter(Boolean))].sort();
   const defs = [
     { t: 'html', c: 'c4', html: fotoPick(p.foto, '👤') },
     { n: 'nombre', l: 'Nombre', req: true, c: 'c2' }, { n: 'apellidos', l: 'Apellidos', c: 'c2' },
     { n: 'usuario', l: 'Nombre de usuario (dominio)', ph: 'Ej.: ana.garcia' }, { n: 'email', l: 'Correo', t: 'email', c: 'c2' }, { n: 'telefono', l: 'Teléfono / extensión' },
-    { n: 'departamento', l: 'Departamento', dl: dptos }, { n: 'cargo', l: 'Cargo', dl: cargos }, { n: 'ubicacion', l: 'Ubicación / sede' }, { n: 'fecha_alta', l: 'Fecha de alta', t: 'date' },
+    { n: 'departamento', l: 'Departamento', dl: dptos }, { n: 'cargo', l: 'Cargo', dl: cargos }, { n: 'ubicacion', l: 'Ubicación / sede', t: 'lista', lista: 'ubicacion', vacia: '— Sin ubicación —' }, { n: 'fecha_alta', l: 'Fecha de alta', t: 'date' },
     { n: 'notas', l: 'Notas', t: 'textarea', c: 'c4' },
     { t: 'grupo', l: 'Campos extra <span style="text-transform:none;font-weight:400;letter-spacing:0">— si se dejan vacíos no aparecen en la ficha</span>' },
     { t: 'html', html: extrasHTML(p.extras) },

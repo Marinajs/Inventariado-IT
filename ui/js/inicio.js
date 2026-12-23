@@ -1,5 +1,5 @@
 // Inicio: resumen del día, avisos y accesos rápidos.
-import { D, acc, inv, $, esc, on, puede, fecha, persona, activo, nomPersona, nomActivo, miniatura, avatar, badgeEstado, estado, sumarDias, diasEntre } from './core.js';
+import { D, acc, inv, $, esc, on, puede, fecha, persona, activo, nomPersona, nomActivo, miniatura, avatar, badgeEstado, estado, sumarDias, diasEntre, simLibres } from './core.js';
 import { timeline } from './comunes.js';
 
 export function render(el) {
@@ -15,6 +15,8 @@ export function render(el) {
   }
   as.filter(a => a.garantia_hasta && a.garantia_hasta >= h && a.garantia_hasta <= en60 && !['Punto limpio', 'Extraviado'].includes(a.estado)).forEach(a => avisos.push({ c: '#257de0', i: '🛡️', t: `La garantía de <b>${esc(nomActivo(a))}</b> caduca el ${fecha(a.garantia_hasta)}`, ir: ['activo', a.id] }));
   (D.t.licencias || []).filter(l => l.activa && l.renovacion && l.renovacion >= h && l.renovacion <= en30).forEach(l => avisos.push({ c: '#e24d8b', i: '🔐', t: `La licencia <b>${esc(l.nombre)}</b> se renueva el ${fecha(l.renovacion)}`, ir: ['finanzas'] }));
+  const st = D.t.sims ? simLibres() : null;
+  if (st && st.libres <= 2) avisos.push({ c: st.libres <= 0 ? '#d63a3a' : '#d48a00', i: '📶', t: st.libres < 0 ? `${st.libres === -1 ? 'Hay una línea más' : 'Hay ' + -st.libres + ' líneas más'} que tarjetas SIM indicadas en Ajustes: revisa el número de tarjetas` : st.libres === 0 ? 'No quedan tarjetas SIM libres: pide más al proveedor' : (st.libres === 1 ? 'Solo queda 1 tarjeta SIM libre' : `Solo quedan ${st.libres} tarjetas SIM libres`), ir: ['sims'] });
   const rotos = as.filter(a => a.estado === 'Estropeado').length, rep = as.filter(a => a.estado === 'Reparación').length;
   if (rotos) avisos.push({ c: estado('Estropeado').c, i: '⚠️', t: `${rotos} equipo(s) estropeados pendientes de decidir (reparar o punto limpio)`, ir: ['activos', { estado: 'Estropeado' }] });
   if (rep) avisos.push({ c: estado('Reparación').c, i: '🔧', t: `${rep} equipo(s) en reparación`, ir: ['activos', { estado: 'Reparación' }] });
@@ -26,6 +28,7 @@ export function render(el) {
       <div class="kpi click" style="--k:#2f5bd3" data-ir='["activos",{}]'><div class="l">💻 Activos</div><div class="v">${as.length}</div></div>
       ${['En uso', 'Disponible', 'Préstamo', 'Reparación', 'Estropeado'].map(e => `<div class="kpi click" style="--k:${estado(e).c}" data-ir='${JSON.stringify(['activos', { estado: e }])}'><div class="l">${estado(e).i} ${e}</div><div class="v">${n(e)}</div></div>`).join('')}
       <div class="kpi click" style="--k:#00a888" data-ir='["personas"]'><div class="l">👥 Usuarios activos</div><div class="v">${ps.filter(p => p.activo).length}</div></div>
+      ${D.t.sims ? `<div class="kpi click" style="--k:#0ea5e9" data-ir='["sims"]'><div class="l">📶 Líneas SIM</div><div class="v">${D.t.sims.length}</div>${st ? `<div class="s">${st.libres === 1 ? '1 tarjeta libre' : st.libres + ' tarjetas libres'}</div>` : ''}</div>` : ''}
     </div>
     <div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;align-items:start">
       <div style="display:flex;flex-direction:column;gap:16px">
@@ -35,7 +38,7 @@ export function render(el) {
       <div style="display:flex;flex-direction:column;gap:16px">
         <div class="panel"><div class="ph"><h3>⚡ Accesos rápidos</h3></div><div class="pb" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
           ${puede('activos_crear') ? '<button class="btn" data-r="activo">💻 Nuevo activo</button>' : ''}${puede('personas_crear') ? '<button class="btn" data-r="persona">👤 Nueva ficha de usuario</button>' : ''}
-          ${puede('prestamos') ? '<button class="btn" data-r="prestamo">🔁 Nuevo préstamo</button>' : ''}${puede('asignar') ? '<button class="btn" data-r="hoja">✍️ Hoja de entrega</button>' : ''}
+          ${puede('prestamos') ? '<button class="btn" data-r="prestamo">🔁 Nuevo préstamo</button>' : ''}${puede('sims') ? '<button class="btn" data-r="sim">📶 Nueva línea SIM</button>' : ''}${puede('asignar') ? '<button class="btn" data-r="hoja">✍️ Hoja de entrega</button>' : ''}
           ${puede('exportar') ? '<button class="btn" data-r="excel">⬇️ Sacar Excel</button>' : ''}${puede('datos') ? '<button class="btn" data-r="graficas">📊 Ver gráficas</button>' : ''}</div></div>
         ${puede('historico') ? '<div class="panel"><div class="ph"><h3>🕘 Últimos movimientos</h3><a class="right small" data-r="hist">Ver todo</a></div><div class="pb" id="ult">…</div></div>' : ''}
       </div></div>`;
@@ -50,6 +53,7 @@ export function render(el) {
     if (r === 'activo') acc.formActivo();
     if (r === 'persona') acc.formPersona();
     if (r === 'prestamo') acc.nuevoPrestamo({});
+    if (r === 'sim') acc.formSim();
     if (r === 'hoja') (await import('./hoja.js')).hojaEntrega({});
     if (r === 'excel' || r === 'graficas') acc.ir('datos');
     if (r === 'hist') acc.ir('historico');

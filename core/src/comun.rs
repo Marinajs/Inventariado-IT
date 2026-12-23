@@ -41,12 +41,15 @@ pub const PERMISOS: &[(&str, &str)] = &[
     ("asignar", "Asignar y desasignar equipos, hojas de entrega, bajas"),
     ("adjuntar", "Adjuntar y quitar documentos"),
     ("prestamos", "Préstamo de equipos"),
+    ("sims", "Líneas y tarjetas SIM (con PIN, PUK y código de desbloqueo)"),
     ("finanzas", "Gestión financiera (proveedores, presupuestos, costes, precios)"),
     ("licencias", "Licencias con usuario y contraseña"),
     ("datos", "Gráficas"),
     ("exportar", "Exportar a Excel"),
     ("importar", "Importar desde Excel"),
     ("historico", "Histórico general de movimientos"),
+    ("desplegables_crear", "Desplegables: añadir y cambiar opciones (Ajustes)"),
+    ("desplegables_eliminar", "Desplegables: quitar opciones (Ajustes)"),
     ("ajustes", "Ajustes, categorías, correo y permisos de usuarios"),
 ];
 

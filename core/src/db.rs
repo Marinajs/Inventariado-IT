@@ -45,7 +45,30 @@ CREATE TABLE IF NOT EXISTS historico(
   persona_id INTEGER, accion TEXT, detalle TEXT);
 CREATE INDEX IF NOT EXISTS hist_activo ON historico(activo_id);
 CREATE INDEX IF NOT EXISTS hist_persona ON historico(persona_id);
+CREATE TABLE IF NOT EXISTS opciones(id INTEGER PRIMARY KEY, lista TEXT NOT NULL, valor TEXT NOT NULL, orden INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sims(
+  id INTEGER PRIMARY KEY, numero TEXT NOT NULL, icc TEXT, activo_id INTEGER, persona_id INTEGER, desbloqueo_enc TEXT,
+  pin_enc TEXT, puk_enc TEXT, fecha_alta TEXT, notas TEXT, extras TEXT, creado TEXT, modificado TEXT);
+CREATE INDEX IF NOT EXISTS sims_activo ON sims(activo_id);
 "#;
+
+/// Listas de los desplegables que se editan en Ajustes.
+pub const LISTAS: &[(&str, &str)] = &[
+    ("documento", "Tipos de documento"),
+    ("ubicacion", "Ubicaciones y plantas"),
+    ("departamento", "Departamentos"),
+    ("cargo", "Cargos"),
+];
+
+const DOCUMENTOS: &[&str] = &["Hoja de entrega firmada", "Hoja de alta", "Factura", "Garantía", "Albarán", "Contrato", "Otro"];
+
+/// Campos que se guardan cifrados: (tabla, campo que manda la interfaz, columna, nombre para el histórico).
+const SECRETOS: &[(&str, &str, &str, &str)] = &[
+    ("licencias", "password", "password_enc", "contraseña"),
+    ("sims", "desbloqueo", "desbloqueo_enc", "código de desbloqueo"),
+    ("sims", "pin", "pin_enc", "PIN"),
+    ("sims", "puk", "puk_enc", "PUK"),
+];
 
 const CATEGORIAS: &[(&str, &str, &str)] = &[
     ("PC Torre", "🖥️", "#257de0"),
@@ -62,15 +85,57 @@ const CATEGORIAS: &[(&str, &str, &str)] = &[
     ("Otro", "📦", "#888888"),
 ];
 
-/// Columnas añadidas después de la 1.0 (cuentas del Directorio Activo).
+/// Columnas añadidas después de la 1.0: cuentas del Directorio Activo (2.0) y equipos de préstamo (2.2).
 fn migrar(c: &Connection) -> R<()> {
-    let cols: Vec<String> = c.prepare("PRAGMA table_info(personas)")?.query_map([], |r| r.get::<_, String>(1))?.collect::<Result<_, _>>()?;
-    for (col, tipo) in [("origen", "TEXT DEFAULT 'local'"), ("ad_sam", "TEXT"), ("ad_guid", "TEXT"), ("ad_dn", "TEXT"), ("permisos_manual", "INTEGER DEFAULT 0"), ("ultimo_acceso", "TEXT"), ("ad_baja", "INTEGER DEFAULT 0")] {
+    const NUEVAS: &[(&str, &str, &str)] = &[
+        ("personas", "origen", "TEXT DEFAULT 'local'"),
+        ("personas", "ad_sam", "TEXT"),
+        ("personas", "ad_guid", "TEXT"),
+        ("personas", "ad_dn", "TEXT"),
+        ("personas", "permisos_manual", "INTEGER DEFAULT 0"),
+        ("personas", "ultimo_acceso", "TEXT"),
+        ("personas", "ad_baja", "INTEGER DEFAULT 0"),
+        ("activos", "prestamo", "INTEGER DEFAULT 0"),
+    ];
+    for (tabla, col, tipo) in NUEVAS {
+        let cols: Vec<String> = c.prepare(&format!("PRAGMA table_info({tabla})"))?.query_map([], |r| r.get::<_, String>(1))?.collect::<Result<_, _>>()?;
         if !cols.iter().any(|x| x == col) {
-            c.execute_batch(&format!("ALTER TABLE personas ADD COLUMN {col} {tipo}"))?;
+            c.execute_batch(&format!("ALTER TABLE {tabla} ADD COLUMN {col} {tipo}"))?;
         }
     }
     c.execute_batch("CREATE INDEX IF NOT EXISTS personas_adsam ON personas(ad_sam COLLATE NOCASE); CREATE INDEX IF NOT EXISTS personas_adguid ON personas(ad_guid);")?;
+    iniciar_opciones(c)
+}
+
+/// La primera vez rellena los desplegables con lo de siempre y con lo que ya se había escrito a mano.
+fn iniciar_opciones(c: &Connection) -> R<()> {
+    if !cfg(c, "opciones_iniciadas").is_empty() {
+        return Ok(());
+    }
+    let tx = c.unchecked_transaction()?;
+    for (i, d) in DOCUMENTOS.iter().enumerate() {
+        tx.execute("INSERT INTO opciones(lista,valor,orden) VALUES('documento',?,?)", params![d, i as i64])?;
+    }
+    for (lista, sql) in [
+        ("ubicacion", "SELECT ubicacion FROM activos UNION SELECT ubicacion FROM personas"),
+        ("departamento", "SELECT departamento FROM personas"),
+        ("cargo", "SELECT cargo FROM personas"),
+    ] {
+        let mut vistos: Vec<String> = vec![];
+        let vals: Vec<Option<String>> = tx.prepare(sql)?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        for v in vals.into_iter().flatten() {
+            let v = v.trim().to_string();
+            if !v.is_empty() && !vistos.iter().any(|x| x.to_lowercase() == v.to_lowercase()) {
+                vistos.push(v);
+            }
+        }
+        vistos.sort_by_key(|v| v.to_lowercase());
+        for (i, v) in vistos.iter().enumerate() {
+            tx.execute("INSERT INTO opciones(lista,valor,orden) VALUES(?,?,?)", params![lista, v, i as i64])?;
+        }
+    }
+    tx.execute("INSERT OR REPLACE INTO config(clave,valor) VALUES('opciones_iniciadas','1')", [])?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -226,7 +291,7 @@ pub const SPECS: &[Spec] = &[
     Spec { tabla: "categorias", cols: &["nombre", "icono", "color", "orden"], ver: "", guardar: "ajustes", eliminar: "ajustes", entidad: "categoría", tiempos: false },
     Spec {
         tabla: "activos",
-        cols: &["codigo", "nombre", "categoria_id", "marca", "modelo", "serial", "foto", "fecha_alta", "estado", "ticket", "proveedor_id", "fecha_compra", "precio", "garantia_hasta", "ubicacion", "notas", "persona_id", "extras"],
+        cols: &["codigo", "nombre", "categoria_id", "marca", "modelo", "serial", "foto", "fecha_alta", "estado", "ticket", "proveedor_id", "fecha_compra", "precio", "garantia_hasta", "ubicacion", "notas", "persona_id", "extras", "prestamo"],
         ver: "",
         guardar: "activos_crear",
         eliminar: "activos_eliminar",
@@ -254,6 +319,16 @@ pub const SPECS: &[Spec] = &[
     },
     Spec { tabla: "presupuestos", cols: &["anio", "partida", "importe", "notas"], ver: "finanzas", guardar: "finanzas", eliminar: "finanzas", entidad: "presupuesto", tiempos: false },
     Spec { tabla: "gastos", cols: &["fecha", "concepto", "proveedor_id", "importe", "partida", "factura", "notas"], ver: "finanzas", guardar: "finanzas", eliminar: "finanzas", entidad: "gasto", tiempos: false },
+    Spec {
+        tabla: "sims",
+        cols: &["numero", "icc", "activo_id", "persona_id", "desbloqueo_enc", "pin_enc", "puk_enc", "fecha_alta", "notas", "extras"],
+        ver: "sims",
+        guardar: "sims",
+        eliminar: "sims",
+        entidad: "línea SIM",
+        tiempos: true,
+    },
+    Spec { tabla: "opciones", cols: &["lista", "valor", "orden"], ver: "", guardar: "desplegables_crear", eliminar: "desplegables_eliminar", entidad: "opción de desplegable", tiempos: false },
     Spec { tabla: "prestamos", cols: &[], ver: "prestamos", guardar: "-", eliminar: "prestamos", entidad: "préstamo", tiempos: false },
     Spec { tabla: "adjuntos", cols: &[], ver: "", guardar: "-", eliminar: "-", entidad: "adjunto", tiempos: false },
 ];
@@ -263,7 +338,7 @@ pub fn spec(t: &str) -> R<&'static Spec> {
 }
 
 fn etiqueta(sp: &Spec, f: &Fila) -> String {
-    let n = f.get("nombre").or_else(|| f.get("concepto")).or_else(|| f.get("partida")).map(|v| norm(Some(v))).unwrap_or_default();
+    let n = ["nombre", "concepto", "partida", "numero", "valor"].iter().find_map(|k| f.get(*k)).map(|v| norm(Some(v))).unwrap_or_default();
     if sp.tabla == "personas" {
         format!("{} {}", n, norm(f.get("apellidos"))).trim().to_string()
     } else {
@@ -276,9 +351,13 @@ pub fn listar(c: &Connection, op: &Operador, sp: &Spec, k: &[u8; 32]) -> R<Vec<F
     let orden = match sp.tabla {
         "categorias" => "orden, nombre",
         "prestamos" => "desde DESC",
+        "opciones" => "lista, orden, valor COLLATE NOCASE",
         _ => "id",
     };
     let mut v = filas(c, &format!("SELECT * FROM {} ORDER BY {orden}", sp.tabla), &[])?;
+    if sp.tabla == "adjuntos" && !op.puede("sims") {
+        v.retain(|f| norm(f.get("entidad")) != "sim");
+    }
     for f in v.iter_mut() {
         match sp.tabla {
             "personas" => {
@@ -292,11 +371,11 @@ pub fn listar(c: &Connection, op: &Operador, sp: &Spec, k: &[u8; 32]) -> R<Vec<F
                 f.remove("proveedor_id");
                 f.remove("fecha_compra");
             }
-            "licencias" => {
-                let p = f.remove("password_enc").and_then(|x| x.as_str().map(String::from)).unwrap_or_default();
-                f.insert("password".into(), Value::String(if p.is_empty() { String::new() } else { descifrar(k, &p) }));
-            }
             _ => {}
+        }
+        for (_, campo, col, _) in SECRETOS.iter().filter(|s| s.0 == sp.tabla) {
+            let p = f.remove(*col).and_then(|x| x.as_str().map(String::from)).unwrap_or_default();
+            f.insert(campo.to_string(), Value::String(if p.is_empty() { String::new() } else { descifrar(k, &p) }));
         }
     }
     Ok(v)
@@ -346,16 +425,23 @@ pub fn guardar(c: &Connection, op: &Operador, sp: &Spec, mut d: Fila, k: &[u8; 3
         }
         d.entry("activo").or_insert(json!(1));
     }
-    if sp.tabla == "licencias" {
-        if let Some(p) = d.remove("password") {
-            let s = p.as_str().unwrap_or("").to_string();
-            d.insert("password_enc".into(), if s.is_empty() { Value::Null } else { json!(cifrar(k, &s)?) });
+    for (_, campo, col, _) in SECRETOS.iter().filter(|s| s.0 == sp.tabla) {
+        if let Some(p) = d.remove(*campo) {
+            let s = p.as_str().map(|x| x.trim().to_string()).unwrap_or_else(|| norm(Some(&p)));
+            d.insert(col.to_string(), if s.is_empty() { Value::Null } else { json!(cifrar(k, &s)?) });
         } else {
-            d.remove("password_enc");
+            d.remove(*col);
         }
     }
+    if sp.tabla == "sims" {
+        preparar_sim(c, &mut d, id, viejo.as_ref())?;
+    }
+    let renombrada = if sp.tabla == "opciones" { preparar_opcion(c, &mut d, id, viejo.as_ref())? } else { None };
 
     let cols: Vec<&str> = sp.cols.iter().copied().filter(|c| d.contains_key(*c)).collect();
+    if let Some((lista, antes, ahora)) = &renombrada {
+        renombrar_opcion(c, lista, antes, ahora)?;
+    }
     if viejo.is_none() && sp.cols.contains(&"nombre") && norm(d.get("nombre")).is_empty() {
         return fallo("El nombre es obligatorio");
     }
@@ -397,6 +483,7 @@ pub fn guardar(c: &Connection, op: &Operador, sp: &Spec, mut d: Fila, k: &[u8; 3
     let (act, per) = match sp.tabla {
         "activos" => (Some(nuevo_id), None),
         "personas" => (None, Some(nuevo_id)),
+        "sims" => vinculos_sim(c, &ahora_f),
         _ => (None, None),
     };
     let sufijo = nota.filter(|n| !n.trim().is_empty()).map(|n| format!(" · {n}")).unwrap_or_default();
@@ -412,15 +499,23 @@ pub fn guardar(c: &Connection, op: &Operador, sp: &Spec, mut d: Fila, k: &[u8; 3
         Some(v) => {
             let mut cambios = vec![];
             for col in &cols {
-                if *col == "password_enc" {
+                if let Some(sec) = SECRETOS.iter().find(|s| s.0 == sp.tabla && s.2 == *col) {
                     if norm(v.get(*col)) != norm(ahora_f.get(*col)) {
-                        cambios.push("contraseña".to_string());
+                        cambios.push(sec.3.to_string());
                     }
                     continue;
                 }
                 if norm(v.get(*col)) != norm(ahora_f.get(*col)) && !["persona_id", "estado"].contains(col) {
-                    cambios.push(col.replace('_', " "));
+                    cambios.push(match *col {
+                        "activo_id" => "equipo".to_string(),
+                        "prestamo" => "equipo de préstamo".to_string(),
+                        "icc" => "ICC".to_string(),
+                        x => x.replace('_', " "),
+                    });
                 }
+            }
+            if sp.tabla == "sims" && norm(v.get("persona_id")) != norm(ahora_f.get("persona_id")) {
+                cambios.push("usuario".to_string());
             }
             if sp.tabla == "activos" {
                 let pv = v.get("persona_id").and_then(|x| x.as_i64());
@@ -454,7 +549,12 @@ pub fn eliminar(c: &Connection, op: &Operador, sp: &Spec, id: i64) -> R<Vec<Stri
     match sp.tabla {
         "activos" => {
             c.execute("DELETE FROM prestamos WHERE activo_id=?", [id])?;
+            // las líneas que llevaba el equipo se quedan con su usuario
+            c.execute("UPDATE sims SET persona_id=?, activo_id=NULL WHERE activo_id=?", params![f.get("persona_id").and_then(|v| v.as_i64()), id])?;
             ent_adj = Some("activo");
+        }
+        "sims" => {
+            ent_adj = Some("sim");
         }
         "personas" => {
             if id == op.id {
@@ -476,6 +576,7 @@ pub fn eliminar(c: &Connection, op: &Operador, sp: &Spec, id: i64) -> R<Vec<Stri
                 guardar(c, &o2, spec("activos")?, m, &[0; 32], Some("usuario eliminado"))?;
             }
             c.execute("DELETE FROM prestamos WHERE persona_id=? AND estado='programado'", [id])?;
+            c.execute("UPDATE sims SET persona_id=NULL WHERE persona_id=?", [id])?;
             ent_adj = Some("persona");
         }
         "proveedores" => {
@@ -505,14 +606,89 @@ pub fn eliminar(c: &Connection, op: &Operador, sp: &Spec, id: i64) -> R<Vec<Stri
     if let Some(foto) = f.get("foto").and_then(|v| v.as_str()) {
         huerfanos.push(foto.to_string());
     }
-    c.execute(&format!("DELETE FROM {} WHERE id=?", sp.tabla), [id])?;
     let (act, per) = match sp.tabla {
         "activos" => (Some(id), None),
         "personas" => (None, Some(id)),
+        "sims" => vinculos_sim(c, &f),
         _ => (None, None),
     };
+    c.execute(&format!("DELETE FROM {} WHERE id=?", sp.tabla), [id])?;
     log(c, &op.nombre, sp.entidad, id, act, per, "Eliminación", &format!("Eliminado {} «{nom}»", sp.entidad))?;
     Ok(huerfanos.into_iter().filter(|a| archivo_libre(c, a)).collect())
+}
+
+/// Una línea: número obligatorio y sin repetir; si va en un equipo, su usuario es el del equipo.
+fn preparar_sim(c: &Connection, d: &mut Fila, id: Option<i64>, viejo: Option<&Fila>) -> R<()> {
+    let num = if d.contains_key("numero") { norm(d.get("numero")) } else { viejo.map(|v| norm(v.get("numero"))).unwrap_or_default() };
+    if num.is_empty() {
+        return fallo("El número de teléfono es obligatorio");
+    }
+    let cifras = |x: &str| x.chars().filter(|c| c.is_ascii_digit()).collect::<String>();
+    let mio = cifras(&num);
+    if !mio.is_empty() {
+        let otros: Vec<String> = c.prepare("SELECT numero FROM sims WHERE id<>?")?.query_map([id.unwrap_or(0)], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        if otros.iter().any(|o| cifras(o) == mio) {
+            return fallo(format!("Ya hay una línea con el número {num}"));
+        }
+    }
+    let activo = if d.contains_key("activo_id") { norm(d.get("activo_id")) } else { viejo.map(|v| norm(v.get("activo_id"))).unwrap_or_default() };
+    if !activo.is_empty() {
+        d.insert("persona_id".into(), Value::Null);
+    }
+    if viejo.is_none() && norm(d.get("fecha_alta")).is_empty() {
+        d.insert("fecha_alta".into(), json!(hoy()));
+    }
+    Ok(())
+}
+
+/// Equipo y usuario de una línea, para que salga en el historial de los dos.
+fn vinculos_sim(c: &Connection, f: &Fila) -> (Option<i64>, Option<i64>) {
+    let a = f.get("activo_id").and_then(|v| v.as_i64());
+    let p = match a {
+        Some(a) => c.query_row("SELECT persona_id FROM activos WHERE id=?", [a], |r| r.get::<_, Option<i64>>(0)).ok().flatten(),
+        None => f.get("persona_id").and_then(|v| v.as_i64()),
+    };
+    (a, p)
+}
+
+/// Comprueba una opción de desplegable. Devuelve (lista, valor anterior, valor nuevo) si se renombra.
+fn preparar_opcion(c: &Connection, d: &mut Fila, id: Option<i64>, viejo: Option<&Fila>) -> R<Option<(String, String, String)>> {
+    let lista = if d.contains_key("lista") { norm(d.get("lista")) } else { viejo.map(|v| norm(v.get("lista"))).unwrap_or_default() };
+    if !LISTAS.iter().any(|l| l.0 == lista) {
+        return fallo("Desplegable desconocido");
+    }
+    if viejo.is_some_and(|v| norm(v.get("lista")) != lista) {
+        return fallo("Una opción no se puede pasar a otro desplegable");
+    }
+    let valor = if d.contains_key("valor") { norm(d.get("valor")) } else { viejo.map(|v| norm(v.get("valor"))).unwrap_or_default() };
+    if valor.is_empty() {
+        return fallo("Escribe el texto de la opción");
+    }
+    let repe: i64 = c.query_row("SELECT COUNT(*) FROM opciones WHERE lista=? AND valor=? COLLATE NOCASE AND id<>?", params![lista, valor, id.unwrap_or(0)], |r| r.get(0))?;
+    if repe > 0 {
+        return fallo(format!("«{valor}» ya está en la lista"));
+    }
+    if viejo.is_none() && norm(d.get("orden")).is_empty() {
+        let n: i64 = c.query_row("SELECT COALESCE(MAX(orden),-1)+1 FROM opciones WHERE lista=?", [&lista], |r| r.get(0))?;
+        d.insert("orden".into(), json!(n));
+    }
+    let antes = viejo.map(|v| norm(v.get("valor"))).unwrap_or_default();
+    Ok((!antes.is_empty() && antes != valor).then_some((lista, antes, valor)))
+}
+
+/// Al renombrar una opción se cambia también en los registros que la usaban.
+fn renombrar_opcion(c: &Connection, lista: &str, antes: &str, ahora: &str) -> R<()> {
+    let sitios: &[(&str, &str)] = match lista {
+        "documento" => &[("adjuntos", "tipo")],
+        "ubicacion" => &[("activos", "ubicacion"), ("personas", "ubicacion")],
+        "departamento" => &[("personas", "departamento")],
+        "cargo" => &[("personas", "cargo")],
+        _ => &[],
+    };
+    for (t, col) in sitios {
+        c.execute(&format!("UPDATE {t} SET {col}=? WHERE {col}=?"), params![ahora, antes])?;
+    }
+    Ok(())
 }
 
 /// ¿Ya no usa nadie este archivo de la carpeta de adjuntos?
@@ -525,4 +701,126 @@ pub fn archivo_libre(c: &Connection, a: &str) -> bool {
         )
         .unwrap_or(1);
     n == 0
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn base() -> (Connection, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("inv-prueba-{}", uuid::Uuid::new_v4().simple()));
+        (abrir(&dir).unwrap(), dir)
+    }
+    fn alta(c: &Connection, tabla: &str, v: Value) -> R<i64> {
+        guardar(c, &Operador::sistema(), spec(tabla)?, v.as_object().unwrap().clone(), &[7; 32], None)
+    }
+    fn texto(c: &Connection, sql: &str, id: i64) -> Option<String> {
+        c.query_row(sql, [id], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn desplegables_iniciales_con_lo_escrito_a_mano() {
+        let dir = std::env::temp_dir().join(format!("inv-prueba-{}", uuid::Uuid::new_v4().simple()));
+        {
+            // una base de datos de la 2.1 con ubicaciones escritas a mano y sin la tabla de opciones
+            std::fs::create_dir_all(&dir).unwrap();
+            let c = Connection::open(dir.join("inventario.db")).unwrap();
+            c.execute_batch(ESQUEMA).unwrap();
+            c.execute_batch("DROP TABLE opciones; INSERT INTO activos(nombre,ubicacion) VALUES('PC','SEDE - Planta -1'),('PC2','sede - planta -1'),('PC3',' ');
+                INSERT INTO personas(nombre,departamento,cargo,ubicacion) VALUES('Ana','IT','Técnica','SEDE - Planta 2');").unwrap();
+        }
+        let c = abrir(&dir).unwrap();
+        let l = |lista: &str| -> Vec<String> { c.prepare("SELECT valor FROM opciones WHERE lista=? ORDER BY orden").unwrap().query_map([lista], |r| r.get(0)).unwrap().map(|x| x.unwrap()).collect() };
+        assert_eq!(l("ubicacion"), ["SEDE - Planta -1", "SEDE - Planta 2"]);
+        assert_eq!(l("departamento"), ["IT"]);
+        assert_eq!(l("documento").len(), DOCUMENTOS.len());
+        let cols: Vec<String> = c.prepare("PRAGMA table_info(activos)").unwrap().query_map([], |r| r.get(1)).unwrap().map(|x| x.unwrap()).collect();
+        assert!(cols.iter().any(|x| x == "prestamo"));
+        // al volver a abrir no se repiten
+        drop(c);
+        let c = abrir(&dir).unwrap();
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM opciones WHERE lista='ubicacion'", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn opciones_sin_repetir_y_renombrar_cambia_los_registros() {
+        let (c, dir) = base();
+        let id = alta(&c, "opciones", json!({"lista": "ubicacion", "valor": "Planta 1"})).unwrap();
+        assert!(alta(&c, "opciones", json!({"lista": "ubicacion", "valor": "planta 1"})).is_err());
+        assert!(alta(&c, "opciones", json!({"lista": "inventada", "valor": "x"})).is_err());
+        assert!(alta(&c, "opciones", json!({"lista": "ubicacion", "valor": "  "})).is_err());
+        let a = alta(&c, "activos", json!({"nombre": "PC", "ubicacion": "Planta 1"})).unwrap();
+        alta(&c, "opciones", json!({"id": id, "valor": "Planta 1 (norte)"})).unwrap();
+        assert_eq!(texto(&c, "SELECT ubicacion FROM activos WHERE id=?", a).as_deref(), Some("Planta 1 (norte)"));
+        // la nueva va al final de su lista
+        let n = alta(&c, "opciones", json!({"lista": "ubicacion", "valor": "Planta 2"})).unwrap();
+        let (o1, o2): (i64, i64) = c.query_row("SELECT (SELECT orden FROM opciones WHERE id=?1), (SELECT orden FROM opciones WHERE id=?2)", [id, n], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert!(o2 > o1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn lineas_sim_cifradas_sin_repetir_y_con_el_usuario_del_equipo() {
+        let (c, dir) = base();
+        let k = [7u8; 32];
+        let ana = alta(&c, "personas", json!({"nombre": "Ana"})).unwrap();
+        let movil = alta(&c, "activos", json!({"nombre": "Móvil", "persona_id": ana})).unwrap();
+        // número obligatorio
+        assert!(alta(&c, "sims", json!({"icc": "89340"})).is_err());
+        let s = alta(&c, "sims", json!({"numero": "600 123 456", "activo_id": movil, "persona_id": ana, "pin": "1234", "puk": "12345678"})).unwrap();
+        // con equipo, el usuario sale del equipo y no se guarda aparte
+        assert_eq!(texto(&c, "SELECT CAST(persona_id AS TEXT) FROM sims WHERE id=?", s), None);
+        // el PIN no se guarda en claro y se lee descifrado
+        let enc = texto(&c, "SELECT pin_enc FROM sims WHERE id=?", s).unwrap();
+        assert!(!enc.contains("1234"));
+        let lista = listar(&c, &Operador::sistema(), spec("sims").unwrap(), &k).unwrap();
+        assert_eq!(lista[0]["pin"], json!("1234"));
+        assert_eq!(lista[0]["desbloqueo"], json!(""));
+        assert!(!lista[0].contains_key("pin_enc"));
+        // el mismo número con otro formato es repetido
+        assert!(alta(&c, "sims", json!({"numero": "600123456"})).is_err());
+        // cambiar solo las notas no toca el PIN
+        alta(&c, "sims", json!({"id": s, "notas": "x"})).unwrap();
+        assert_eq!(texto(&c, "SELECT pin_enc FROM sims WHERE id=?", s).unwrap(), enc);
+        // sale en el historial del equipo y de la persona
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM historico WHERE entidad='línea SIM' AND activo_id=? AND persona_id=?", [movil, ana], |r| r.get(0)).unwrap();
+        assert!(n >= 1);
+        // si se borra el equipo, la línea se queda con su usuario
+        eliminar(&c, &Operador::sistema(), spec("activos").unwrap(), movil).unwrap();
+        assert_eq!(texto(&c, "SELECT CAST(persona_id AS TEXT) FROM sims WHERE id=?", s), Some(ana.to_string()));
+        assert_eq!(texto(&c, "SELECT CAST(activo_id AS TEXT) FROM sims WHERE id=?", s), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn la_contrasena_de_las_licencias_sigue_igual() {
+        let (c, dir) = base();
+        let k = [7u8; 32];
+        alta(&c, "licencias", json!({"nombre": "Office", "password": "secreta"})).unwrap();
+        let l = listar(&c, &Operador::sistema(), spec("licencias").unwrap(), &k).unwrap();
+        assert_eq!(l[0]["password"], json!("secreta"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Migra una COPIA de una base real: INV_COPIA=<carpeta> cargo test -p inventario-core copia_real -- --nocapture
+    #[test]
+    fn copia_real() {
+        let Ok(dir) = std::env::var("INV_COPIA") else { return };
+        let c = abrir(Path::new(&dir)).unwrap();
+        for t in ["activos", "personas", "categorias", "adjuntos", "opciones", "sims", "prestamos"] {
+            let n: i64 = c.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0)).unwrap();
+            println!("{t}: {n}");
+        }
+        let mut s = c.prepare("SELECT lista, valor FROM opciones ORDER BY lista, orden").unwrap();
+        for f in s.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).unwrap() {
+            let (l, v) = f.unwrap();
+            println!("  {l}: {v}");
+        }
+        let op = Operador::sistema();
+        for t in ["activos", "personas", "sims", "opciones"] {
+            println!("listar {t}: {}", listar(&c, &op, spec(t).unwrap(), &[0; 32]).unwrap().len());
+        }
+    }
 }

@@ -1,17 +1,18 @@
 // Piezas compartidas por varias fichas: adjuntos, historial, asignar, cambiar estado.
-import { D, acc, inv, esc, on, toast, puede, modal, confirmar, fechaHora, leerArchivo, dialogo, persona, activo, nomPersona, nomActivo, ESTADOS, estado, opcionesPersonas, badgeEstado, miniatura } from './core.js';
+import { D, acc, inv, esc, on, toast, puede, modal, confirmar, fechaHora, opciones, leerArchivo, dialogo, persona, activo, nomPersona, nomActivo, ESTADOS, estado, opcionesPersonas, badgeEstado, miniatura } from './core.js';
 
-const TIPOS_ADJ = ['Hoja de entrega firmada', 'Hoja de alta', 'Factura', 'Garantía', 'Albarán', 'Contrato', 'Otro'];
+/** Tipos de documento: se editan en Ajustes → Desplegables. */
+const tiposAdj = () => { const t = opciones('documento'); return t.length ? t : ['Otro']; };
 const ICONO_EXT = { pdf: '📕', doc: '📘', docx: '📘', xls: '📗', xlsx: '📗', jpg: '🖼️', jpeg: '🖼️', png: '🖼️', html: '📝', msg: '✉️', eml: '✉️', zip: '🗜️' };
 
 export function adjuntosDe(entidad, id) {
   return (D.t.adjuntos || []).filter(a => a.entidad === entidad && a.entidad_id === id).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
 }
 
-export function tabAdjuntos(el, entidad, id, repintar) {
+export function tabAdjuntos(el, entidad, id, repintar, tipoInicial = null) {
   const lista = adjuntosDe(entidad, id);
   const tam = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-  el.innerHTML = `<div class="row" style="margin-bottom:10px">${puede('adjuntar') ? `<select id="tipo-adj" style="width:220px">${TIPOS_ADJ.map(t => `<option>${t}</option>`).join('')}</select><button class="btn sm pri" data-subir>📎 Adjuntar documento…</button>` : ''}<span class="small muted right">${lista.length} documento(s)</span></div>
+  el.innerHTML = `<div class="row" style="margin-bottom:10px">${puede('adjuntar') ? `<select id="tipo-adj" style="width:220px">${tiposAdj().map(t => `<option ${t === tipoInicial ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select><button class="btn sm pri" data-subir>📎 Adjuntar documento…</button>` : ''}<span class="small muted right">${lista.length} documento(s)</span></div>
     <div class="lista">${lista.map(a => {
       const ext = (a.nombre || '').split('.').pop().toLowerCase();
       return `<div class="item click" data-abrir="${a.id}"><span style="font-size:22px">${ICONO_EXT[ext] || '📄'}</span><div class="grow"><div><b>${esc(a.nombre)}</b></div><div class="small muted">${esc(a.tipo || '')} · ${fechaHora(a.fecha)} · ${esc(a.operador || '')} · ${tam(a.tamano || 0)}</div></div>

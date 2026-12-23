@@ -20,7 +20,7 @@ export function render(el) {
     <div class="kpis"><div class="kpi" style="--k:#d63a3a"><div class="l">⏰ Vencidos</div><div class="v">${venc.length}</div></div>
       <div class="kpi" style="--k:#6a4ce2"><div class="l">🔁 En curso</div><div class="v">${curso.length}</div></div>
       <div class="kpi" style="--k:#d48a00"><div class="l">📅 Programados</div><div class="v">${prog.length}</div></div>
-      <div class="kpi" style="--k:#0a9e62"><div class="l">✅ Disponibles para prestar</div><div class="v">${(D.t.activos || []).filter(a => a.estado === 'Disponible').length}</div></div></div>
+      <div class="kpi click" style="--k:#0a9e62" id="k-pre" title="Ver los equipos de préstamo"><div class="l">✅ Disponibles para prestar</div><div class="v">${(D.t.activos || []).filter(a => a.prestamo && a.estado === 'Disponible').length}</div><div class="s">de ${(D.t.activos || []).filter(a => a.prestamo).length} equipos de préstamo</div></div></div>
     <div style="display:grid;grid-template-columns:minmax(0,2.3fr) minmax(280px,1fr);gap:16px;align-items:start">
       <div><div class="row" style="margin-bottom:10px"><button class="btn sm" id="m-ant">‹</button><h2 style="min-width:190px;text-align:center;text-transform:capitalize">${MESES[mes.getMonth()]} ${mes.getFullYear()}</h2><button class="btn sm" id="m-sig">›</button><button class="btn sm" id="m-hoy">Hoy</button>
         <span class="small muted right">Clic en un día para prestar desde esa fecha</span></div><div class="cal" id="cal"></div></div>
@@ -30,6 +30,7 @@ export function render(el) {
   $('#m-sig', el).onclick = () => { mes.setMonth(mes.getMonth() + 1); acc.repintar(); };
   $('#m-hoy', el).onclick = () => { mes = null; acc.repintar(); };
   $('#nuevo', el).onclick = () => nuevoPrestamo();
+  $('#k-pre', el).onclick = () => acc.ir('activos', { prestamo: true });
   $('#avisos', el).onclick = async (e) => {
     e.target.disabled = true;
     try { const [a, n] = await inv('procesar_ahora'); toast(`${a} préstamo(s) activados · ${n} aviso(s) enviados`); await acc.refrescar(); }
@@ -129,12 +130,21 @@ export function abrirPrestamo(id) {
 acc.abrirPrestamo = abrirPrestamo;
 
 export function nuevoPrestamo(o = {}) {
-  const libres = (D.t.activos || []).filter(a => a.estado === 'Disponible' || a.id === o.activo_id).sort((a, b) => cat(a.categoria_id).nombre.localeCompare(cat(b.categoria_id).nombre) || a.nombre.localeCompare(b.nombre));
+  const orden = (a, b) => cat(a.categoria_id).nombre.localeCompare(cat(b.categoria_id).nombre) || a.nombre.localeCompare(b.nombre);
+  const disponibles = (D.t.activos || []).filter(a => a.estado === 'Disponible' || a.id === o.activo_id).sort(orden);
+  // solo los equipos de préstamo, salvo que se pida ver todos (o se venga desde la ficha de otro equipo)
+  let todos = !!o.activo_id && !activo(o.activo_id)?.prestamo;
+  const opcionesEq = () => {
+    const lista = disponibles.filter(a => todos || a.prestamo || a.id === o.activo_id);
+    return `<option value="">${lista.length ? '— Elige equipo —' : '— No hay equipos de préstamo disponibles —'}</option>` + lista.map(a => `<option value="${a.id}" ${a.id === o.activo_id ? 'selected' : ''}>${cat(a.categoria_id).icono || ''} ${esc(a.nombre)}${a.serial ? ' · S/N ' + esc(a.serial) : ''}${a.codigo ? ' · ' + esc(a.codigo) : ''}${a.prestamo ? '' : ' (no es de préstamo)'}</option>`).join('');
+  };
+  const nPre = disponibles.filter(a => a.prestamo).length;
   const desde = o.desde || D.hoy;
   const m = modal({
     titulo: '🔁 Nuevo préstamo', ancho: 600,
     cuerpo: `<div class="form">
-      <label class="f c4 req"><span>Equipo (solo los Disponibles)</span><select id="np-a"><option value="">— Elige equipo —</option>${libres.map(a => `<option value="${a.id}" ${a.id === o.activo_id ? 'selected' : ''}>${cat(a.categoria_id).icono || ''} ${esc(a.nombre)}${a.serial ? ' · S/N ' + esc(a.serial) : ''}${a.codigo ? ' · ' + esc(a.codigo) : ''}</option>`).join('')}</select></label>
+      <label class="f c4 req"><span>Equipo de préstamo disponible</span><select id="np-a">${opcionesEq()}</select></label>
+      <label class="check c4 small" style="margin-top:-4px"><input type="checkbox" id="np-todos" ${todos ? 'checked' : ''}> Mostrar también los demás equipos Disponibles ${nPre ? '' : '<span class="muted">— aún no hay ninguno marcado «de préstamo»: márcalo en su ficha (Editar)</span>'}</label>
       <label class="f c4 req"><span>¿Quién se lo lleva?</span><select id="np-p">${opcionesPersonas(o.persona_id, { vacia: '— Elige usuario —' })}</select></label>
       <label class="f req"><span>Desde</span><input type="date" id="np-d" value="${desde}" min="${D.hoy}"></label>
       <label class="f"><span>Días</span><input type="number" id="np-n" value="7" min="1"></label>
@@ -150,6 +160,11 @@ export function nuevoPrestamo(o = {}) {
         await acc.refrescar();
       },
     }],
+  });
+  m.body.querySelector('#np-todos').addEventListener('change', (e) => {
+    const s = m.body.querySelector('#np-a'), antes = s.value;
+    todos = e.target.checked; s.innerHTML = opcionesEq();
+    if ([...s.options].some(x => x.value === antes)) s.value = antes;
   });
   const d = m.body.querySelector('#np-d'), n = m.body.querySelector('#np-n'), h = m.body.querySelector('#np-h');
   const deDias = () => { if (d.value && +n.value > 0) h.value = sumarDias(d.value, +n.value - 1); };

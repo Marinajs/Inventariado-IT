@@ -27,13 +27,34 @@ Los dos instaladores están en la [última versión publicada](https://github.co
 | Activos | Fichas de los equipos, estados, etiquetas QR, documentos e historial |
 | Fichas de usuario | Personas, equipos asignados, hojas firmadas y baja guiada |
 | Préstamos | Calendario de préstamos con avisos por correo |
+| Tarjetas SIM | Líneas de teléfono: equipo y usuario de cada una, PIN, PUK, contrato y tarjetas libres |
 | Gestión financiera | Presupuestos, costes, proveedores y licencias |
 | Datos | Gráficas, exportar a Excel e importar |
 | Histórico | Todos los movimientos |
-| Ajustes | Empresa, correo, tipos de activo, accesos, Directorio Activo y servidor |
+| Ajustes | Empresa, correo, tipos de activo, desplegables, tarjetas SIM, accesos, Directorio Activo y servidor |
 | Ayuda | Versiones instaladas, actualizaciones y este manual |
 
-Cada persona ve solo las pestañas para las que tiene permiso. `Ctrl+K` busca en equipos y personas desde cualquier sitio.
+Cada persona ve solo las pestañas para las que tiene permiso. `Ctrl+K` busca en equipos, personas y números de teléfono desde cualquier sitio. Si una pantalla tiene muchos datos, se desplaza con la rueda del ratón.
+
+### Tarjetas SIM
+
+- Cada línea va **en un equipo** (móvil, tablet, router…) y el usuario sale de ese equipo: si el equipo se reasigna, la línea pasa con él. Una línea sin equipo se puede asignar directamente a un usuario.
+- El PIN, el PUK y el código de desbloqueo se guardan cifrados. En la lista salen ocultos: 👁 los muestra y 📋 los copia.
+- El contrato de la línea se adjunta al crearla o después, en la pestaña «Contrato y documentos» de su ficha.
+- Arriba se ven las **tarjetas libres** (las que nos han dado menos las líneas dadas de alta) y el contacto del proveedor. Los dos se cambian solo en **Ajustes → Tarjetas SIM**; el proveedor se elige de los de Gestión financiera → Proveedores. Cuando quedan dos o menos, sale un aviso en Inicio.
+- La ficha del equipo y la ficha del usuario muestran sus líneas; al borrar un equipo, su línea queda a nombre del usuario que lo tenía.
+
+### Equipos de préstamo
+
+Marca la casilla «Equipo de préstamo» en el activo (o selecciona varios en la lista y pulsa «🔁 De préstamo…»). Llevan la etiqueta **PRE**, tienen su filtro en Activos y son los únicos que aparecen al crear un préstamo; la casilla «Mostrar también los demás equipos Disponibles» permite prestar otro en un caso puntual.
+
+### Desplegables
+
+En **Ajustes → Desplegables** se mantienen las listas: tipos de documento, ubicaciones y plantas, departamentos y cargos. Se pueden añadir, ordenar (▲▼), renombrar (✏️) y quitar (🗑). Al renombrar una opción, se cambia también en los equipos, fichas y documentos que la usan; al quitarla, los registros que la tenían la conservan. La ubicación es un desplegable cerrado; departamento y cargo son sugerencias (el Directorio Activo trae los suyos).
+
+### Iconos de los tipos de activo
+
+En Ajustes → Tipos de activo, al crear o editar un tipo, pulsa el icono: se abre un panel de iconos y con un clic se cambia. Si no está el que buscas, escríbelo o pégalo en la casilla de al lado.
 
 ## 3. Usuarios y permisos
 
@@ -43,6 +64,8 @@ Hay dos formas de dar acceso, y se pueden usar a la vez:
 - **Con el Directorio Activo.** El rol sale de los grupos de seguridad de cada cuenta.
 
 Roles: **Súper Admin** (todo, incluidas la consola y las actualizaciones), **Admin** (crear y editar fichas, asignar, adjuntar, gráficas y exportar) y **Personalizado** (las casillas que elijas).
+
+Permisos nuevos de la versión 2.2.0, que **no** van incluidos en el rol Admin y hay que dar aparte (en «Acceso y permisos» o a un grupo del Directorio Activo): **Tarjetas SIM** (ver y editar las líneas, con sus códigos), **Desplegables: añadir y cambiar** y **Desplegables: quitar**. Quien tiene solo los de desplegables ve en Ajustes únicamente ese apartado.
 
 ## 4. Directorio Activo
 

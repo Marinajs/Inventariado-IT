@@ -2,16 +2,17 @@
 import {
   D, acc, FICHAS, inv, $, esc, on, toast, puede, modal, confirmar, form, leerForm, fecha, euros, ESTADOS, estado, badgeEstado, cat, tagCat,
   persona, proveedor, nomPersona, nomActivo, fotoURL, avatar, miniatura, extras, ticketHTML, extrasHTML, activarExtras, leerExtras,
-  fotoPick, activarFoto, verImagen, norm, ordenar, th, activarOrden, imprimir,
+  fotoPick, activarFoto, verImagen, norm, ordenar, th, activarOrden, imprimir, colorDe, simsDeActivo, telefono,
 } from './core.js';
 import { tabAdjuntos, tabHistorial, dialogoAsignar, dialogoEstado, pestañas, adjuntosDe } from './comunes.js';
 import { hojaEntrega } from './hoja.js';
 
-const F = { cat: new Set(), est: new Set(), q: '', vista: localStorage.vistaActivos || 'tabla', orden: { k: 'codigo', dir: -1 }, sel: new Set() };
+const F = { cat: new Set(), est: new Set(), pre: false, q: '', vista: localStorage.vistaActivos || 'tabla', orden: { k: 'codigo', dir: -1 }, sel: new Set() };
 
 export function render(el, arg) {
-  if (arg?.estado) { F.est = new Set([arg.estado]); F.cat.clear(); }
-  if (arg?.categoria) { F.cat = new Set([arg.categoria]); F.est.clear(); }
+  if (arg?.estado) { F.est = new Set([arg.estado]); F.cat.clear(); F.pre = false; }
+  if (arg?.categoria) { F.cat = new Set([arg.categoria]); F.est.clear(); F.pre = false; }
+  if (arg?.prestamo) { F.pre = true; F.cat.clear(); F.est.clear(); }
   const todos = D.t.activos || [];
   el.innerHTML = `<div class="cabecera"><div><h1>Activos</h1><div class="sub">${todos.length} equipos en el inventario</div></div>
     <div class="right row">
@@ -29,6 +30,7 @@ export function render(el, arg) {
   $('#nuevo', el)?.addEventListener('click', () => formActivo());
   on(el, '[data-fcat]', 'click', (e, c) => { if (c.dataset.fcat === 'todas') F.cat.clear(); else toggle(F.cat, +c.dataset.fcat, e.ctrlKey); pintar(); });
   on(el, '[data-fest]', 'click', (e, c) => { toggle(F.est, c.dataset.fest, e.ctrlKey); pintar(); });
+  on(el, '[data-fpre]', 'click', () => { F.pre = !F.pre; pintar(); });
   activarOrden(el, F.orden, pintar);
   on(el, '[data-id]', 'click', (e, r) => {
     if (e.target.closest('input[type=checkbox]')) return;
@@ -50,7 +52,8 @@ function visibles() {
   return (D.t.activos || []).filter(a =>
     (!F.cat.size || F.cat.has(a.categoria_id || 0)) &&
     (!F.est.size || F.est.has(a.estado)) &&
-    (!t || norm([a.nombre, a.serial, a.codigo, a.marca, a.modelo, a.ticket, a.ubicacion, nomPersona(persona(a.persona_id)), extras(a.extras).map(x => x.v).join(' ')].join(' ')).includes(t)));
+    (!F.pre || a.prestamo) &&
+    (!t || norm([a.nombre, a.serial, a.codigo, a.marca, a.modelo, a.ticket, a.ubicacion, nomPersona(persona(a.persona_id)), extras(a.extras).map(x => x.v).join(' '), simsDeActivo(a.id).map(s => s.numero).join(' ')].join(' ')).includes(t)));
 }
 
 function pintarLista(el) {
@@ -60,10 +63,12 @@ function pintarLista(el) {
   $('#f-cat', el).innerHTML = `<span class="chip ${!F.cat.size ? 'on' : ''}" data-fcat="todas" style="${!F.cat.size ? 'background:var(--side)' : ''}">Todas las categorías</span>` +
     (D.t.categorias || []).filter(c => porCat.get(c.id)).map(c => { const on = F.cat.has(c.id); return `<span class="chip ${on ? 'on' : ''}" data-fcat="${c.id}" style="${on ? `background:${c.color}` : `border-color:${c.color}66`}">${c.icono || ''} ${esc(c.nombre)} <span class="n">${porCat.get(c.id)}</span></span>`; }).join('') +
     (porCat.get(0) ? `<span class="chip ${F.cat.has(0) ? 'on' : ''}" data-fcat="0" style="${F.cat.has(0) ? 'background:#8b92a3' : ''}">📦 Sin categoría <span class="n">${porCat.get(0)}</span></span>` : '');
+  const nPre = todos.filter(a => a.prestamo).length;
   $('#f-est', el).innerHTML = ESTADOS.filter(e => porEst.get(e.n)).map(e => { const on = F.est.has(e.n); return `<span class="chip ${on ? 'on' : ''}" data-fest="${e.n}" style="${on ? `background:${e.c}` : ''}"><span class="dot" style="background:${on ? '#fff' : e.c}"></span>${e.n} <span class="n">${porEst.get(e.n)}</span></span>`; }).join('') +
-    (F.est.size || F.cat.size || F.q ? '<a class="small" id="limpiar" style="align-self:center;margin-left:6px">Quitar filtros</a>' : '') +
+    (nPre || F.pre ? `<span class="chip ${F.pre ? 'on' : ''}" data-fpre title="Equipos marcados para préstamo" style="${F.pre ? 'background:#6a4ce2' : 'border-color:#6a4ce266'}">🔁 De préstamo <span class="n">${nPre}</span></span>` : '') +
+    (F.est.size || F.cat.size || F.q || F.pre ? '<a class="small" id="limpiar" style="align-self:center;margin-left:6px">Quitar filtros</a>' : '') +
     '<span class="small muted" style="align-self:center;margin-left:auto">Ctrl+clic para combinar filtros</span>';
-  $('#limpiar', el)?.addEventListener('click', () => { F.est.clear(); F.cat.clear(); F.q = ''; acc.repintar(); });
+  $('#limpiar', el)?.addEventListener('click', () => { F.est.clear(); F.cat.clear(); F.pre = false; F.q = ''; acc.repintar(); });
 
   const vs = ordenar(visibles(), F.orden, {
     nombre: a => a.nombre.toLowerCase(), cat: a => cat(a.categoria_id).nombre, persona: a => nomPersona(persona(a.persona_id)),
@@ -79,7 +84,7 @@ function pintarLista(el) {
         <div class="foto">${a.foto ? `<img src="${fotoURL(a.foto)}" loading="lazy">` : c.icono || '📦'}</div>
         <div class="cb"><div class="row"><b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.nombre)}</b><span class="small muted">${esc(a.codigo || '')}</span></div>
         <div class="small muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}${a.serial ? ' · S/N ' + esc(a.serial) : ''}</div>
-        <div class="row wrap">${badgeEstado(a.estado)} ${tagCat(a.categoria_id)}</div>
+        <div class="row wrap">${badgeEstado(a.estado)} ${tagCat(a.categoria_id)}${a.prestamo ? ' <span class="tag" title="Equipo de préstamo">🔁 PRE</span>' : ''}</div>
         ${p ? `<div class="row small">${avatar(p)} ${esc(nomPersona(p))}</div>` : ''}</div></div>`;
     }).join('')}</div>`;
   } else {
@@ -89,7 +94,7 @@ function pintarLista(el) {
         const p = persona(a.persona_id);
         return `<tr data-id="${a.id}" class="${F.sel.has(a.id) ? 'sel' : ''}"><td><input type="checkbox" data-sel="${a.id}" ${F.sel.has(a.id) ? 'checked' : ''}></td><td>${miniatura(a)}</td>
         <td class="mono">${esc(a.codigo || '')}</td><td><b>${esc(a.nombre)}</b><div class="small muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}</div></td>
-        <td>${tagCat(a.categoria_id)}</td><td class="mono">${esc(a.serial || '')}</td><td>${badgeEstado(a.estado)}</td>
+        <td>${tagCat(a.categoria_id)}</td><td class="mono">${esc(a.serial || '')}</td><td><div class="row" style="gap:4px">${badgeEstado(a.estado)}${a.prestamo ? '<span class="tag" title="Equipo de préstamo">🔁 PRE</span>' : ''}</div></td>
         <td>${p ? `<div class="row">${avatar(p)}<span>${esc(nomPersona(p))}</span></div>` : '<span class="muted">—</span>'}</td>
         <td>${ticketHTML(a.ticket)}</td><td class="small muted">${fecha(a.fecha_alta)}</td></tr>`;
       }).join('')}</tbody></table></div><div class="small muted" style="margin-top:8px">${vs.length} de ${todos.length}</div>`;
@@ -104,6 +109,7 @@ function barraSel(el) {
   b.classList.remove('hidden');
   b.innerHTML = `<b>${F.sel.size} seleccionados</b>
     ${puede('asignar') ? '<button class="btn sm" data-b="asignar">👤 Asignar…</button><button class="btn sm" data-b="estado">🎨 Cambiar estado…</button><button class="btn sm" data-b="hoja">✍️ Hoja de entrega…</button>' : ''}
+    ${puede('activos_crear') ? '<button class="btn sm" data-b="pre" title="Marcar o desmarcar como equipos de préstamo">🔁 De préstamo…</button>' : ''}
     <button class="btn sm" data-b="qr">🏷️ Etiquetas QR</button><a class="right small" data-b="nada">Quitar selección</a>`;
   b.onclick = async (e) => {
     const k = e.target.closest('[data-b]')?.dataset.b; if (!k) return;
@@ -116,7 +122,26 @@ function barraSel(el) {
       hojaEntrega({ persona_id: ps.size === 1 ? [...ps][0] : null, activos: ids });
     }
     if (k === 'qr') etiquetas(ids);
+    if (k === 'pre') marcarPrestamo(ids, () => { F.sel.clear(); pintarLista(el); });
   };
+}
+
+/** Marca o desmarca varios equipos como «de préstamo» (los que salen al crear un préstamo). */
+function marcarPrestamo(ids, hecho) {
+  const ya = ids.filter(i => D.ix.activos.get(i)?.prestamo).length;
+  modal({
+    titulo: `🔁 Equipos de préstamo (${ids.length})`, ancho: 480,
+    cuerpo: `<p style="margin-top:0;line-height:1.5">Los equipos <b>de préstamo</b> son los únicos que aparecen al crear un préstamo. ${ya ? `Ahora lo son ${ya} de los ${ids.length} elegidos.` : ''}</p>`,
+    botones: [{ t: 'Cancelar' },
+      { t: 'Quitar la marca', fn: () => guardarMarca(0) },
+      { t: 'Marcar de préstamo', cls: 'pri', fn: () => guardarMarca(1) }],
+  });
+  async function guardarMarca(v) {
+    for (const id of ids) if (+!!D.ix.activos.get(id)?.prestamo !== v) await inv('guardar', { tabla: 'activos', datos: { id, prestamo: v } });
+    toast(v ? 'Marcados como equipos de préstamo' : 'Ya no son equipos de préstamo');
+    await acc.refrescar();
+    hecho();
+  }
 }
 
 // ================= ficha =================
@@ -135,17 +160,20 @@ export function abrirActivo(id, tabInicial) {
       ...extras(a.extras).filter(x => x.v).map(x => [esc(x.l || 'Dato'), esc(x.v)]),
     ].filter(d => d[1]);
     const prestamos = (D.t.prestamos || []).filter(x => x.activo_id === id);
+    const lineas = simsDeActivo(id);
     m.body.innerHTML = `<div class="ficha-top">
       <div class="ficha-foto">${a.foto ? `<img src="${fotoURL(a.foto)}" id="ver-foto">` : c.icono || '📦'}</div>
-      <div class="ficha-tit"><div class="row wrap">${badgeEstado(a.estado)} ${tagCat(a.categoria_id)} <span class="mono muted">${esc(a.codigo || '')}</span></div>
+      <div class="ficha-tit"><div class="row wrap">${badgeEstado(a.estado)} ${tagCat(a.categoria_id)}${a.prestamo ? ' <span class="tag" title="Sale al crear un préstamo">🔁 Equipo de préstamo</span>' : ''} <span class="mono muted">${esc(a.codigo || '')}</span></div>
         <h2>${esc(a.nombre)}</h2><div class="muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}${a.serial ? ` · S/N <span class="mono">${esc(a.serial)}</span>` : ''}</div>
-        <div class="item ${p ? 'click' : ''}" ${p ? `data-persona="${p.id}"` : ''} style="max-width:420px">${p ? `${avatar(p, 'md')}<div class="grow"><div class="small muted">Asignado a</div><b>${esc(nomPersona(p))}</b><div class="small muted">${esc(p.departamento || '')}</div></div>` : '<span style="font-size:22px">📭</span><div class="muted">Sin asignar</div>'}</div>
+        <div class="item deco ${p ? 'click' : ''}" ${p ? `data-persona="${p.id}"` : ''} style="max-width:420px;--c:${p ? colorDe(p.departamento || nomPersona(p)) : c.color || '#8b92a3'}">${p ? `${avatar(p, 'md')}<div class="grow"><div class="small muted">Asignado a</div><b>${esc(nomPersona(p))}</b><div class="small muted">${esc(p.departamento || '')}</div></div>` : '<span style="font-size:22px">📭</span><div class="muted">Sin asignar</div>'}</div>
+        ${D.t.sims && lineas.length ? `<div class="lineas">${lineas.map(s => `<span class="linea" data-sim="${s.id}" title="Abrir la línea">📶 ${esc(telefono(s.numero))}</span>`).join('')}</div>` : ''}
         <div class="acciones">
           ${puede('activos_crear') ? '<button class="btn sm" data-a="editar">✏️ Editar</button>' : ''}
           ${puede('asignar') ? `<button class="btn sm" data-a="asignar">👤 ${p ? 'Reasignar / liberar' : 'Asignar'}</button><button class="btn sm" data-a="estado">🎨 Estado</button>` : ''}
           ${puede('asignar') ? '<button class="btn sm" data-a="hoja">✍️ Hoja de entrega</button>' : ''}
           ${puede('prestamos') && a.estado === 'Disponible' ? '<button class="btn sm" data-a="prestar">🔁 Prestar</button>' : ''}
           <button class="btn sm" data-a="qr">🏷️ Etiqueta QR</button>
+          ${puede('sims') ? '<button class="btn sm" data-a="linea" title="Dar de alta una línea SIM en este equipo">📶 Línea SIM</button>' : ''}
           ${puede('activos_crear') ? '<button class="btn sm" data-a="duplicar">⧉ Duplicar</button>' : ''}
           ${puede('activos_eliminar') ? '<button class="btn sm peligro" data-a="borrar">🗑 Eliminar</button>' : ''}
         </div></div></div>
@@ -167,6 +195,7 @@ export function abrirActivo(id, tabInicial) {
     const per = e.target.closest('[data-persona]'); if (per) return acc.abrirPersona(+per.dataset.persona);
     const prov = e.target.closest('[data-prov]'); if (prov) return acc.abrirProveedor?.(+prov.dataset.prov);
     const pr = e.target.closest('[data-prest]'); if (pr) return acc.abrirPrestamo?.(+pr.dataset.prest, pintar);
+    const sm = e.target.closest('[data-sim]'); if (sm) return acc.abrirSim?.(+sm.dataset.sim);
     const k = e.target.closest('[data-a]')?.dataset.a; if (!k) return;
     if (k === 'editar') formActivo(id, null, pintar);
     if (k === 'asignar') dialogoAsignar([id]);
@@ -174,6 +203,7 @@ export function abrirActivo(id, tabInicial) {
     if (k === 'hoja') hojaEntrega({ persona_id: a.persona_id, activos: [id], alGuardar: pintar });
     if (k === 'prestar') acc.nuevoPrestamo?.({ activo_id: id }, pintar);
     if (k === 'qr') etiquetas([id]);
+    if (k === 'linea') acc.formSim?.(null, { activo_id: id });
     if (k === 'duplicar') { const copia = { ...a }; delete copia.id; copia.codigo = ''; copia.serial = ''; copia.persona_id = null; copia.estado = 'Disponible'; copia.foto = a.foto; formActivo(null, copia); }
     if (k === 'borrar') {
       if (!await confirmar(`¿Eliminar definitivamente <b>${esc(nomActivo(a))}</b>? Se borran también sus documentos y préstamos. El histórico conserva que existió.`, { peligro: true, si: 'Eliminar' })) return;
@@ -191,7 +221,6 @@ export function formActivo(id = null, plantilla = null, alGuardar = null) {
   const a = id ? D.ix.activos.get(id) : (plantilla || { estado: 'Disponible', fecha_alta: D.hoy });
   const fin = puede('finanzas');
   const marcas = [...new Set((D.t.activos || []).map(x => x.marca).filter(Boolean))].sort();
-  const ubic = [...new Set((D.t.activos || []).map(x => x.ubicacion).filter(Boolean))].sort();
   const defs = [
     { t: 'grupo', l: 'Identificación' },
     { n: 'nombre', l: 'Nombre del dispositivo', req: true, c: 'c2', ph: 'Ej.: Portátil Dell Latitude 5440' }, { n: 'categoria_id', l: 'Tipo', t: 'categoria' }, { n: 'codigo', l: 'Código interno', ph: 'Automático' },
@@ -200,7 +229,8 @@ export function formActivo(id = null, plantilla = null, alGuardar = null) {
     { n: 'estado', l: 'Estado', t: 'select', op: ESTADOS.map(e => e.n) },
     ...(puede('asignar') ? [{ n: 'persona_id', l: 'Asignado a', t: 'persona' }] : []),
     { n: 'fecha_alta', l: 'Fecha de alta', t: 'date' }, { n: 'ticket', l: 'Nº ticket Freshdesk', ph: 'Ej.: 4521' },
-    { n: 'ubicacion', l: 'Ubicación', c: 'c2', dl: ubic, ph: 'Ej.: Oficina Madrid, planta 2' },
+    { n: 'ubicacion', l: 'Ubicación', c: 'c2', t: 'lista', lista: 'ubicacion', vacia: '— Sin ubicación —' },
+    { t: 'html', c: 'c2', html: `<label class="check" style="height:100%;padding-top:20px" title="Solo los equipos de préstamo salen al crear un préstamo"><input type="checkbox" name="prestamo" ${a.prestamo ? 'checked' : ''}> 🔁 Equipo de préstamo</label>` },
     ...(fin ? [{ t: 'grupo', l: 'Compra' }, { n: 'proveedor_id', l: 'Proveedor', t: 'proveedor' }, { n: 'fecha_compra', l: 'Fecha de compra', t: 'date' }, { n: 'precio', l: 'Precio (€)', t: 'number', step: '0.01' }, { n: 'garantia_hasta', l: 'Garantía hasta', t: 'date' }] : []),
     { t: 'grupo', l: 'Foto y notas' },
     { t: 'html', c: 'c2', html: fotoPick(a.foto, cat(a.categoria_id).icono || '📷') },
@@ -227,7 +257,7 @@ export function formActivo(id = null, plantilla = null, alGuardar = null) {
     toast(id ? 'Activo guardado' : 'Activo creado');
     await acc.refrescar();
     alGuardar?.();
-    if (otro) { setTimeout(() => formActivo(null, { categoria_id: v.categoria_id, marca: v.marca, modelo: v.modelo, proveedor_id: v.proveedor_id, fecha_compra: v.fecha_compra, precio: v.precio, estado: 'Disponible', fecha_alta: v.fecha_alta, ticket: v.ticket }), 50); }
+    if (otro) { setTimeout(() => formActivo(null, { categoria_id: v.categoria_id, marca: v.marca, modelo: v.modelo, proveedor_id: v.proveedor_id, fecha_compra: v.fecha_compra, precio: v.precio, estado: 'Disponible', fecha_alta: v.fecha_alta, ticket: v.ticket, ubicacion: v.ubicacion, prestamo: v.prestamo }), 50); }
     else if (!id) setTimeout(() => abrirActivo(nid), 50);
   }
 }

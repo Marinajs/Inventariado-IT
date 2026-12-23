@@ -1,5 +1,5 @@
 // Hoja de entrega / devolución de material, firmada con el dedo, ratón o lápiz.
-import { D, acc, inv, $, $$, esc, on, toast, modal, persona, activo, nomPersona, cat, opcionesPersonas, comoDataURL, imprimir, fecha, badgeEstado, miniatura, confirmar } from './core.js';
+import { D, acc, inv, $, $$, esc, on, toast, modal, persona, activo, nomPersona, cat, opcionesPersonas, comoDataURL, imprimir, fecha, badgeEstado, miniatura, confirmar, simsDeActivo, telefono } from './core.js';
 
 function pad(canvas) {
   const g = canvas.getContext('2d');
@@ -168,7 +168,7 @@ export function hojaHTML({ tipo, p, activos, tecnico, obs, cond, firmaU, firmaT,
   ${p?.usuario ? `<tr><td>Usuario</td><td>${esc(p.usuario)}</td></tr>` : ''}${p?.departamento ? `<tr><td>Departamento</td><td>${esc(p.departamento)}</td></tr>` : ''}${p?.cargo ? `<tr><td>Cargo</td><td>${esc(p.cargo)}</td></tr>` : ''}${p?.email ? `<tr><td>Correo</td><td>${esc(p.email)}</td></tr>` : ''}</table>
   <h2>Material que ${verbo}</h2>
   <table class="eq"><thead><tr><th>Código</th><th>Tipo</th><th>Equipo</th><th>Nº de serie</th></tr></thead><tbody>
-  ${activos.map(a => `<tr><td>${esc(a.codigo || '')}</td><td>${esc(cat(a.categoria_id).nombre)}</td><td><b>${esc(a.nombre)}</b><br><span style="color:#666">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}</span></td><td>${esc(a.serial || '—')}</td></tr>`).join('')}
+  ${activos.map(a => `<tr><td>${esc(a.codigo || '')}</td><td>${esc(cat(a.categoria_id).nombre)}</td><td><b>${esc(a.nombre)}</b><br><span style="color:#666">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}</span>${simsDeActivo(a.id).map(s => `<br><span style="color:#666">Línea ${esc(telefono(s.numero))}</span>`).join('')}</td><td>${esc(a.serial || '—')}</td></tr>`).join('')}
   </tbody></table>
   ${obs ? `<h2>Observaciones</h2><div style="white-space:pre-wrap">${esc(obs)}</div>` : ''}
   ${cond ? `<h2>Condiciones</h2><div class="cond">${esc(cond)}</div>` : ''}
