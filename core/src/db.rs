@@ -85,7 +85,7 @@ const CATEGORIAS: &[(&str, &str, &str)] = &[
     ("Otro", "📦", "#888888"),
 ];
 
-/// Columnas añadidas después de la 1.0: cuentas del Directorio Activo (2.0) y equipos de préstamo (2.2).
+/// Columnas añadidas después de la 1.0: cuentas del Directorio Activo (2.0), equipos de préstamo y tipos con SIM (2.2).
 fn migrar(c: &Connection) -> R<()> {
     const NUEVAS: &[(&str, &str, &str)] = &[
         ("personas", "origen", "TEXT DEFAULT 'local'"),
@@ -96,6 +96,7 @@ fn migrar(c: &Connection) -> R<()> {
         ("personas", "ultimo_acceso", "TEXT"),
         ("personas", "ad_baja", "INTEGER DEFAULT 0"),
         ("activos", "prestamo", "INTEGER DEFAULT 0"),
+        ("categorias", "sim", "INTEGER DEFAULT 0"),
     ];
     for (tabla, col, tipo) in NUEVAS {
         let cols: Vec<String> = c.prepare(&format!("PRAGMA table_info({tabla})"))?.query_map([], |r| r.get::<_, String>(1))?.collect::<Result<_, _>>()?;
@@ -139,6 +140,25 @@ fn iniciar_opciones(c: &Connection) -> R<()> {
     Ok(())
 }
 
+/// La primera vez marca como «admite SIM» los tipos que lo parecen por el nombre. Después se cambia en Ajustes.
+fn marcar_tipos_sim(c: &Connection) -> R<()> {
+    if !cfg(c, "tipos_sim_iniciados").is_empty() {
+        return Ok(());
+    }
+    const PISTAS: &[&str] = &["móvil", "movil", "tablet", "pda", "mifi", "mi-fi", "router", "teléfono", "telefono", "smartphone", "4g", "5g"];
+    let tipos: Vec<(i64, String)> = c.prepare("SELECT id, nombre FROM categorias")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+    let tx = c.unchecked_transaction()?;
+    for (id, nombre) in tipos {
+        let n = nombre.to_lowercase();
+        if PISTAS.iter().any(|p| n.contains(p)) {
+            tx.execute("UPDATE categorias SET sim=1 WHERE id=?", [id])?;
+        }
+    }
+    tx.execute("INSERT OR REPLACE INTO config(clave,valor) VALUES('tipos_sim_iniciados','1')", [])?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn abrir(dir: &Path) -> R<Connection> {
     std::fs::create_dir_all(dir.join("adjuntos"))?;
     let c = Connection::open(dir.join("inventario.db"))?;
@@ -154,6 +174,7 @@ pub fn abrir(dir: &Path) -> R<Connection> {
             c.execute("INSERT INTO categorias(nombre,icono,color,orden) VALUES(?,?,?,?)", params![nom, ic, col, i as i64])?;
         }
     }
+    marcar_tipos_sim(&c)?;
     let defs = [
         ("prefijo_codigo", "INV-"),
         ("empresa_nombre", "Mi empresa"),
@@ -288,7 +309,7 @@ pub struct Spec {
 }
 
 pub const SPECS: &[Spec] = &[
-    Spec { tabla: "categorias", cols: &["nombre", "icono", "color", "orden"], ver: "", guardar: "ajustes", eliminar: "ajustes", entidad: "categoría", tiempos: false },
+    Spec { tabla: "categorias", cols: &["nombre", "icono", "color", "orden", "sim"], ver: "", guardar: "ajustes", eliminar: "ajustes", entidad: "categoría", tiempos: false },
     Spec {
         tabla: "activos",
         cols: &["codigo", "nombre", "categoria_id", "marca", "modelo", "serial", "foto", "fecha_alta", "estado", "ticket", "proveedor_id", "fecha_compra", "precio", "garantia_hasta", "ubicacion", "notas", "persona_id", "extras", "prestamo"],
@@ -621,7 +642,7 @@ pub fn eliminar(c: &Connection, op: &Operador, sp: &Spec, id: i64) -> R<Vec<Stri
 fn preparar_sim(c: &Connection, d: &mut Fila, id: Option<i64>, viejo: Option<&Fila>) -> R<()> {
     let num = if d.contains_key("numero") { norm(d.get("numero")) } else { viejo.map(|v| norm(v.get("numero"))).unwrap_or_default() };
     if num.is_empty() {
-        return fallo("El número de teléfono es obligatorio");
+        return fallo("El número móvil es obligatorio");
     }
     let cifras = |x: &str| x.chars().filter(|c| c.is_ascii_digit()).collect::<String>();
     let mio = cifras(&num);
@@ -822,5 +843,24 @@ mod pruebas {
         for t in ["activos", "personas", "sims", "opciones"] {
             println!("listar {t}: {}", listar(&c, &op, spec(t).unwrap(), &[0; 32]).unwrap().len());
         }
+        let mut s = c.prepare("SELECT nombre, sim FROM categorias ORDER BY orden").unwrap();
+        for f in s.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))).unwrap() {
+            let (n, s) = f.unwrap();
+            println!("  tipo {n}: {}", if s == 1 { "admite SIM" } else { "-" });
+        }
+    }
+
+    #[test]
+    fn tipos_con_sim() {
+        let (c, dir) = base();
+        let sim = |n: &str| c.query_row("SELECT sim FROM categorias WHERE nombre=?", [n], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!((sim("Móvil"), sim("Tablet"), sim("PC Torre"), sim("Monitor")), (1, 1, 0, 0));
+        // solo la primera vez: lo que se cambie en Ajustes se respeta
+        c.execute("UPDATE categorias SET sim=0 WHERE nombre='Móvil'", []).unwrap();
+        drop(c);
+        let c = abrir(&dir).unwrap();
+        assert_eq!(c.query_row("SELECT sim FROM categorias WHERE nombre='Móvil'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        drop(c);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

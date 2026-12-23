@@ -3,6 +3,16 @@
 Numeración `MAYOR.MENOR.PARCHE`: parche para arreglos, menor para funciones nuevas, mayor para cambios incompatibles.
 El apartado de cada versión es lo que verán los usuarios en «Ayuda → Acerca de».
 
+## 2.3.0 (2026-12-23)
+
+- Tipos de activo: casilla «Admite tarjeta SIM». Móvil y Tablet vienen marcados; solo sus equipos pueden llevar línea.
+- Botón «Línea SIM» de la ficha del equipo: elige una de las líneas libres en un desplegable, o quita las que lleva. Las líneas nuevas se crean en la pestaña Tarjetas SIM.
+- Tarjetas SIM: columna «Dpto.» con filtro por departamento, y «Número móvil» en lugar de «Número».
+- Departamento y cargo de la ficha de usuario se eligen de un desplegable (Ajustes → Desplegables).
+- Ajustes → Desplegables avisa de los valores que tienen las fichas y no están en la lista, y los añade con un clic.
+- Importar desde Excel: si el usuario, equipo o línea ya existe, se actualiza en vez de repetirse (o se salta, a elegir). También se importan líneas SIM, y los departamentos, cargos y ubicaciones nuevos pasan a los desplegables.
+- Botón «📊 Excel» en Fichas de usuario para importar o exportar usuarios.
+
 ## 2.2.0 (2026-12-23)
 
 - Pestaña nueva «Tarjetas SIM»: número, ICC, equipo y usuario de cada línea, PIN, PUK y código de desbloqueo cifrados, contrato adjunto e historial.

@@ -43,6 +43,9 @@ Cada persona ve solo las pestañas para las que tiene permiso. `Ctrl+K` busca en
 - El contrato de la línea se adjunta al crearla o después, en la pestaña «Contrato y documentos» de su ficha.
 - Arriba se ven las **tarjetas libres** (las que nos han dado menos las líneas dadas de alta) y el contacto del proveedor. Los dos se cambian solo en **Ajustes → Tarjetas SIM**; el proveedor se elige de los de Gestión financiera → Proveedores. Cuando quedan dos o menos, sale un aviso en Inicio.
 - La ficha del equipo y la ficha del usuario muestran sus líneas; al borrar un equipo, su línea queda a nombre del usuario que lo tenía.
+- Las líneas se dan de alta en la pestaña Tarjetas SIM. Solo pueden ir en equipos cuyo tipo tenga marcado **«Admite tarjeta SIM»** en Ajustes → Tipos de activo (Móvil y Tablet vienen marcados; marca también PDA, Mi-Fi, router…).
+- En la ficha de esos equipos, el botón **«📶 Línea SIM»** muestra las líneas que lleva y un desplegable con las libres para ponerle una; también se le pueden quitar.
+- La lista tiene la columna **Dpto.** (el departamento del usuario de la línea) y un filtro por departamento.
 
 ### Equipos de préstamo
 
@@ -50,11 +53,15 @@ Marca la casilla «Equipo de préstamo» en el activo (o selecciona varios en la
 
 ### Desplegables
 
-En **Ajustes → Desplegables** se mantienen las listas: tipos de documento, ubicaciones y plantas, departamentos y cargos. Se pueden añadir, ordenar (▲▼), renombrar (✏️) y quitar (🗑). Al renombrar una opción, se cambia también en los equipos, fichas y documentos que la usan; al quitarla, los registros que la tenían la conservan. La ubicación es un desplegable cerrado; departamento y cargo son sugerencias (el Directorio Activo trae los suyos).
+En **Ajustes → Desplegables** se mantienen las listas: tipos de documento, ubicaciones y plantas, departamentos y cargos. Se pueden añadir, ordenar (▲▼), renombrar (✏️) y quitar (🗑). Al renombrar una opción, se cambia también en los equipos, fichas y documentos que la usan; al quitarla, los registros que la tenían la conservan. Ubicación, departamento y cargo se eligen de un desplegable. Si una ficha tiene un valor que no está en la lista (escrito antes a mano, del Directorio Activo o de un Excel) se conserva, y en el apartado de esa lista sale un aviso con el botón «Añadirlos».
 
 ### Iconos de los tipos de activo
 
 En Ajustes → Tipos de activo, al crear o editar un tipo, pulsa el icono: se abre un panel de iconos y con un clic se cambia. Si no está el que buscas, escríbelo o pégalo en la casilla de al lado.
+
+### Importar y exportar en Excel
+
+En **Datos → Importar desde Excel** se cargan **activos**, **usuarios** (fichas de usuario) y **líneas SIM**; «Descargar plantilla» da un Excel con las columnas de cada uno. Desde Fichas de usuario, el botón «📊 Excel» lleva directo. Si una fila ya existe (mismo usuario o correo; mismo código o nº de serie; mismo número de línea) se elige qué hacer: **actualizar** sus datos (las celdas vacías no borran nada), saltarla o crear otra. Los departamentos, cargos y ubicaciones nuevos se pueden añadir a la vez a los desplegables. En **Datos → Exportar a Excel** se saca cualquiera de las listas.
 
 ## 3. Usuarios y permisos
 

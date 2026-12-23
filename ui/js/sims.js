@@ -2,11 +2,11 @@
 import {
   D, acc, FICHAS, inv, $, esc, on, toast, puede, modal, confirmar, form, leerForm, fecha, cat, activo, persona, nomPersona, avatar, miniatura,
   extras, extrasHTML, activarExtras, leerExtras, norm, ordenar, th, activarOrden, colorDe, opcionesPersonas, leerArchivo,
-  sim, simPersonaId, simLibres, telefono,
+  sim, simPersonaId, simLibres, telefono, admiteSim,
 } from './core.js';
 import { tabAdjuntos, tabHistorial, pestañas, adjuntosDe } from './comunes.js';
 
-const F = { q: '', modo: 'todas', orden: { k: 'numero', dir: 1 } };
+const F = { q: '', modo: 'todas', dpto: '', orden: { k: 'numero', dir: 1 } };
 const SECRETOS = [['pin', 'PIN'], ['puk', 'PUK'], ['desbloqueo', 'Código de desbloqueo']];
 const MODOS = [
   ['todas', 'Todas', () => true],
@@ -14,16 +14,15 @@ const MODOS = [
   ['usuario', '👤 Solo con usuario', (s) => !s.activo_id && !!s.persona_id],
   ['libre', '📭 Sin asignar', (s) => !s.activo_id && !s.persona_id],
 ];
-/** Móviles, tablets y routers primero en la lista de equipos de una línea. */
-const conSim = (a) => /m[oó]vil|tel[eé]fono|tablet|router|mifi|4g|5g/i.test(cat(a.categoria_id).nombre || '');
 
 export function render(el) {
   el.innerHTML = `<div class="cabecera"><div><h1>Tarjetas SIM</h1><div class="sub">Cada línea va en un equipo y el equipo dice quién la tiene. Si no va en ningún equipo, se asigna a un usuario.</div></div>
     <div class="right row"><input type="search" id="fs-q" placeholder="Buscar número, ICC, equipo o usuario…" value="${esc(F.q)}" style="width:280px">
       <button class="btn pri" id="nueva">＋ Nueva línea</button></div></div>
     ${cabeceraStock()}
-    <div class="chips" id="fs-modo"></div><div id="lista"></div>`;
+    <div class="row" style="align-items:flex-start;gap:12px"><div class="chips grow" id="fs-modo"></div><select id="fs-d" style="width:230px;flex:none" title="Departamento del usuario de la línea"></select></div><div id="lista"></div>`;
   $('#fs-q', el).addEventListener('input', (e) => { F.q = e.target.value; pintar(el); });
+  $('#fs-d', el).addEventListener('change', (e) => { F.dpto = e.target.value; pintar(el); });
   $('#nueva', el).onclick = () => formSim();
   $('#ir-ajustes', el)?.addEventListener('click', () => acc.ir('ajustes'));
   on(el, '[data-modo]', 'click', (e, c) => { F.modo = c.dataset.modo; pintar(el); });
@@ -52,17 +51,24 @@ function pintar(el) {
   const t = norm(F.q.trim());
   $('#fs-modo', el).innerHTML = MODOS.map(([k, l, f]) => `<span class="chip ${F.modo === k ? 'on' : ''}" data-modo="${k}" style="${F.modo === k ? 'background:var(--side)' : ''}">${l} <span class="n">${ss.filter(f).length}</span></span>`).join('');
   const filtro = MODOS.find(m => m[0] === F.modo)[2];
-  let vs = ss.filter(s => filtro(s) && (!t || norm([s.numero, String(s.numero || '').replace(/\D/g, ''), s.icc, activo(s.activo_id)?.nombre, activo(s.activo_id)?.codigo, nomPersona(persona(simPersonaId(s))), s.notas].join(' ')).includes(t)));
-  vs = ordenar(vs, F.orden, { equipo: s => activo(s.activo_id)?.nombre || '', usuario: s => nomPersona(persona(simPersonaId(s))), docs: s => adjuntosDe('sim', s.id).length });
+  // departamento: el de la ficha del usuario que tiene la línea
+  const dptoDe = (s) => persona(simPersonaId(s))?.departamento || '';
+  const dptos = [...new Set(ss.map(dptoDe).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  if (F.dpto && F.dpto !== '-' && !dptos.includes(F.dpto)) F.dpto = '';
+  const selD = $('#fs-d', el);
+  if (selD) selD.innerHTML = `<option value="">Todos los departamentos</option>${dptos.map(d => `<option ${F.dpto === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}${ss.some(s => !dptoDe(s)) ? `<option value="-" ${F.dpto === '-' ? 'selected' : ''}>Sin departamento</option>` : ''}`;
+  let vs = ss.filter(s => filtro(s) && (!F.dpto || (F.dpto === '-' ? !dptoDe(s) : dptoDe(s) === F.dpto)) && (!t || norm([s.numero, String(s.numero || '').replace(/\D/g, ''), s.icc, activo(s.activo_id)?.nombre, activo(s.activo_id)?.codigo, nomPersona(persona(simPersonaId(s))), dptoDe(s), s.notas].join(' ')).includes(t)));
+  vs = ordenar(vs, F.orden, { equipo: s => activo(s.activo_id)?.nombre || '', usuario: s => nomPersona(persona(simPersonaId(s))), dpto: dptoDe, docs: s => adjuntosDe('sim', s.id).length });
   const L = $('#lista', el);
   if (!vs.length) { L.innerHTML = `<div class="vacio"><div class="e">📶</div>${ss.length ? 'Ninguna línea coincide' : 'Todavía no hay líneas. Da de alta la primera con «Nueva línea».'}</div>`; return; }
-  L.innerHTML = `<div class="tabla-wrap"><table class="t"><thead><tr>${th(F.orden, 'numero', 'Número')}${th(F.orden, 'equipo', 'Equipo')}${th(F.orden, 'usuario', 'Usuario')}${th(F.orden, 'icc', 'ICC')}
+  L.innerHTML = `<div class="tabla-wrap"><table class="t"><thead><tr>${th(F.orden, 'numero', 'Número móvil')}${th(F.orden, 'equipo', 'Equipo')}${th(F.orden, 'usuario', 'Usuario')}${th(F.orden, 'dpto', 'Dpto.')}${th(F.orden, 'icc', 'ICC')}
     ${SECRETOS.map(([, l]) => `<th class="sin">${l === 'Código de desbloqueo' ? 'Desbloqueo' : l}</th>`).join('')}${th(F.orden, 'docs', '📎', 'num')}</tr></thead><tbody>
     ${vs.map(s => {
       const a = activo(s.activo_id), p = persona(simPersonaId(s)), nd = adjuntosDe('sim', s.id).length;
       return `<tr data-sim="${s.id}"><td style="white-space:nowrap"><b>📶 ${esc(telefono(s.numero))}</b></td>
         <td>${a ? `<div class="row">${miniatura(a)}<div><div>${esc(a.nombre)}</div><div class="small muted">${esc(a.codigo || '')}</div></div></div>` : '<span class="muted">—</span>'}</td>
         <td>${p ? `<div class="row">${avatar(p)}<span>${esc(nomPersona(p))}</span></div>` : '<span class="muted">—</span>'}</td>
+        <td>${p?.departamento ? `<span class="row" style="flex-wrap:nowrap"><span class="dot" style="background:${colorDe(p.departamento)}"></span><span class="small">${esc(p.departamento)}</span></span>` : '<span class="muted">—</span>'}</td>
         <td class="mono small">${esc(s.icc || '')}</td>
         ${SECRETOS.map(([k]) => `<td>${secreto(s, k)}</td>`).join('')}
         <td class="num" title="Documentos (contrato…)">${nd || ''}</td></tr>`;
@@ -123,20 +129,20 @@ acc.abrirSim = (id, tab) => puede('sims') && abrirSim(id, tab);
 
 // ================= alta / edición =================
 
+/** Solo los equipos cuyo tipo admite SIM (y el que ya tenga la línea, por si se cambió el tipo). */
 function opcionesEquipos(sel) {
-  const as = (D.t.activos || []).filter(a => !['Punto limpio', 'Extraviado'].includes(a.estado) || a.id === +sel)
+  const as = (D.t.activos || []).filter(a => a.id === +sel || (admiteSim(a) && !['Punto limpio', 'Extraviado'].includes(a.estado)))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
   const op = (a) => `<option value="${a.id}" ${a.id === +sel ? 'selected' : ''}>${cat(a.categoria_id).icono || ''} ${esc(a.nombre)}${a.codigo ? ' · ' + esc(a.codigo) : ''}${a.persona_id ? ' — ' + esc(nomPersona(persona(a.persona_id))) : ''}</option>`;
-  const mov = as.filter(conSim), resto = as.filter(a => !conSim(a));
-  return `<option value="">— En ningún equipo —</option>${mov.length ? `<optgroup label="Móviles, tablets y routers">${mov.map(op).join('')}</optgroup>` : ''}${resto.length ? `<optgroup label="Otros equipos">${resto.map(op).join('')}</optgroup>` : ''}`;
+  return `<option value="">— En ningún equipo —</option>${as.map(op).join('')}`;
 }
 
 export function formSim(id = null, plantilla = null) {
   const s = id ? sim(id) : { fecha_alta: D.hoy, ...(plantilla || {}) };
   const defs = [
     { t: 'grupo', l: 'Línea' },
-    { n: 'numero', l: 'Número de teléfono', req: true, c: 'c2', ph: 'Ej.: 600 123 456' }, { n: 'icc', l: 'ICC (nº de la tarjeta)', c: 'c2', ph: 'Opcional' },
-    { t: 'html', c: 'c2', html: `<label class="f"><span>Equipo en el que va</span><select name="activo_id" data-num id="fs-a">${opcionesEquipos(s.activo_id)}</select></label>` },
+    { n: 'numero', l: 'Número móvil', req: true, c: 'c2', ph: 'Ej.: 600 123 456' }, { n: 'icc', l: 'ICC (nº de la tarjeta)', c: 'c2', ph: 'Opcional' },
+    { t: 'html', c: 'c2', html: `<label class="f"><span>Equipo en el que va</span><select name="activo_id" data-num id="fs-a">${opcionesEquipos(s.activo_id)}</select></label><div class="small muted" style="margin-top:4px">Salen los equipos cuyo tipo admite SIM (Ajustes → Tipos de activo).</div>` },
     { t: 'html', c: 'c2', html: `<label class="f"><span>Usuario</span><select name="persona_id" data-num id="fs-p">${opcionesPersonas(s.persona_id, { vacia: '— Nadie —' })}</select></label><div class="small muted" id="fs-pi" style="margin-top:4px"></div>` },
     { t: 'grupo', l: 'Códigos <span style="text-transform:none;font-weight:400;letter-spacing:0">— se guardan cifrados y solo los ve quien tiene el permiso de Tarjetas SIM</span>' },
     { n: 'pin', l: 'PIN' }, { n: 'puk', l: 'PUK' }, { n: 'desbloqueo', l: 'Código de desbloqueo', c: 'c2', ph: 'Si tiene' },
@@ -179,3 +185,48 @@ export function formSim(id = null, plantilla = null) {
   }
 }
 acc.formSim = (id, pl) => puede('sims') && formSim(id, pl);
+
+// ================= líneas de un equipo (desde su ficha) =================
+
+/** Pone en el equipo una de las líneas ya creadas que no van en ningún equipo, o le quita las que tiene.
+ *  Las líneas se crean en la pestaña Tarjetas SIM. */
+export function lineasEquipo(aid) {
+  const m = modal({ titulo: '📶 Líneas SIM del equipo', ancho: 600, botones: [{ t: 'Cerrar' }] });
+  const cambiar = async (sid, activo_id, aviso) => {
+    try { await inv('guardar', { tabla: 'sims', datos: { id: sid, activo_id } }); toast(aviso); await acc.refrescar(); pintarL(); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  function pintarL() {
+    const a = activo(aid);
+    if (!a) { m.cerrar(); return; }
+    const p = persona(a.persona_id);
+    const suyas = (D.t.sims || []).filter(s => s.activo_id === aid);
+    const libres = (D.t.sims || []).filter(s => !s.activo_id).sort((x, y) => (!!x.persona_id - !!y.persona_id) || String(x.numero).localeCompare(String(y.numero)));
+    const op = (s) => { const u = persona(s.persona_id); return `<option value="${s.id}">${esc(telefono(s.numero))}${u ? ` — ahora con ${esc(nomPersona(u))}` : ''}</option>`; };
+    const sinUsuario = libres.filter(s => !s.persona_id), conUsuario = libres.filter(s => s.persona_id);
+    m.body.innerHTML = `<div class="row" style="margin-bottom:14px">${miniatura(a)}<div class="grow"><b>${esc(a.nombre)}</b> <span class="small muted">${esc(a.codigo || '')}</span>
+        <div class="small muted">${p ? `Lo tiene ${esc(nomPersona(p))}: la línea pasa a su nombre` : 'No está asignado a nadie'}</div></div></div>
+      ${!admiteSim(a) ? '<p class="small" style="color:#b26a00">⚠️ El tipo de este equipo no está marcado como «Admite tarjeta SIM» en Ajustes → Tipos de activo.</p>' : ''}
+      <div class="grupo" style="margin-top:0">Lleva</div>
+      ${suyas.length ? `<div class="lista">${suyas.map(s => `<div class="item"><span style="font-size:20px">📶</span><b class="grow">${esc(telefono(s.numero))}</b><a data-abrir="${s.id}">Abrir</a><button class="btn sm" data-quitar="${s.id}">Quitar del equipo</button></div>`).join('')}</div>`
+        : '<p class="muted" style="margin:6px 0 0">Ninguna línea todavía.</p>'}
+      <div class="grupo">Añadir una línea</div>
+      ${libres.length ? `<div class="row"><select id="le-s" class="grow">${sinUsuario.length ? `<optgroup label="Libres">${sinUsuario.map(op).join('')}</optgroup>` : ''}${conUsuario.length ? `<optgroup label="Con usuario, sin equipo">${conUsuario.map(op).join('')}</optgroup>` : ''}</select><button class="btn pri" id="le-ok">Poner en este equipo</button></div>
+          <p class="small muted" style="margin:6px 0 0">Salen las líneas que no van en ningún equipo. Las nuevas se dan de alta en la pestaña <a id="le-ir">Tarjetas SIM</a>.</p>`
+        : `<p class="muted" style="margin:6px 0 0">No hay líneas libres. Se dan de alta en la pestaña <a id="le-ir">Tarjetas SIM</a>.</p>`}`;
+    m.body.querySelector('#le-ok')?.addEventListener('click', () => cambiar(+m.body.querySelector('#le-s').value, aid, 'Línea puesta en el equipo'));
+    m.body.querySelector('#le-ir')?.addEventListener('click', () => { document.querySelectorAll('.capa .x').forEach(x => x.click()); acc.ir('sims'); });
+  }
+  m.body.addEventListener('click', async (e) => {
+    const q = e.target.closest('[data-quitar]');
+    if (q) {
+      const s = sim(+q.dataset.quitar);
+      if (!await confirmar(`¿Quitar la línea <b>${esc(telefono(s.numero))}</b> de este equipo? Vuelve a quedar libre en Tarjetas SIM.`, { si: 'Quitar' })) return;
+      return cambiar(s.id, null, 'Línea quitada del equipo');
+    }
+    const ab = e.target.closest('[data-abrir]'); if (ab) acc.abrirSim(+ab.dataset.abrir);
+  });
+  pintarL();
+  return m;
+}
+acc.lineasEquipo = (aid) => puede('sims') && lineasEquipo(aid);

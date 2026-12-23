@@ -112,7 +112,7 @@ async function guardar(v, aviso = true) {
 
 function pintarCats(el) {
   const cs = D.t.categorias || [];
-  el.innerHTML = cs.map(c => `<div class="item click" data-cat="${c.id}"><span class="thumb" style="background:${c.color}22;border-color:${c.color}55">${c.icono || '📦'}</span><b class="grow">${esc(c.nombre)}</b><span class="dot" style="background:${c.color}"></span><span class="small muted">${(D.t.activos || []).filter(a => a.categoria_id === c.id).length} activos</span></div>`).join('');
+  el.innerHTML = cs.map(c => `<div class="item click" data-cat="${c.id}"><span class="thumb" style="background:${c.color}22;border-color:${c.color}55">${c.icono || '📦'}</span><b class="grow">${esc(c.nombre)}</b>${c.sim ? '<span class="tag" title="Sus equipos pueden llevar una línea SIM">📶 SIM</span>' : ''}<span class="dot" style="background:${c.color}"></span><span class="small muted">${(D.t.activos || []).filter(a => a.categoria_id === c.id).length} activos</span></div>`).join('');
   on(el, '[data-cat]', 'click', (e, i) => formCat(+i.dataset.cat));
 }
 
@@ -138,11 +138,29 @@ const USOS = {
   departamento: (v) => (D.t.personas || []).filter(p => p.departamento === v).length,
   cargo: (v) => (D.t.personas || []).filter(p => p.cargo === v).length,
 };
+/** Valores escritos en las fichas (a mano, del Directorio Activo o de un Excel) que aún no están en la lista. */
+const EN_USO = {
+  documento: () => (D.t.adjuntos || []).map(a => a.tipo),
+  ubicacion: () => [...(D.t.activos || []).map(a => a.ubicacion), ...(D.t.personas || []).map(p => p.ubicacion)],
+  departamento: () => (D.t.personas || []).map(p => p.departamento),
+  cargo: () => (D.t.personas || []).map(p => p.cargo),
+};
+export function fueraDeLista(lista) {
+  const hay = new Set(opciones(lista).map(v => v.toLowerCase())), vistos = new Map();
+  for (const v of (EN_USO[lista]?.() || [])) { const t = (v || '').trim(); if (t && !hay.has(t.toLowerCase()) && !vistos.has(t.toLowerCase())) vistos.set(t.toLowerCase(), t); }
+  return [...vistos.values()].sort((a, b) => a.localeCompare(b, 'es'));
+}
+/** Añade a los desplegables los valores nuevos (tras importar o al pulsar el botón de Ajustes). Devuelve cuántos. */
+export async function añadirALista(lista, valores) {
+  let n = 0;
+  for (const v of valores) { try { await inv('guardar', { tabla: 'opciones', datos: { lista, valor: v } }); n++; } catch { /* repetido o sin permiso */ } }
+  return n;
+}
 const AYUDA_LISTA = {
   documento: 'Tipo que se elige al adjuntar un documento a un activo, una ficha, un proveedor o una línea.',
   ubicacion: 'Desplegable «Ubicación» de los activos y de las fichas de usuario: sedes, plantas, salas…',
-  departamento: 'Sugerencias al escribir el departamento de una ficha (las cuentas del Directorio Activo traen el suyo).',
-  cargo: 'Sugerencias al escribir el cargo de una ficha.',
+  departamento: 'Desplegable «Departamento» de las fichas de usuario. Las cuentas del Directorio Activo traen el suyo: si no está en la lista, se conserva y sale aviso aquí abajo.',
+  cargo: 'Desplegable «Cargo» de las fichas de usuario.',
 };
 
 function panelDesplegables() {
@@ -156,13 +174,14 @@ function activarDesplegables(el) {
   const filas = () => (D.t.opciones || []).filter(o => o.lista === listaSel);
   const pintar = () => {
     if (!D.listas.some(l => l[0] === listaSel)) listaSel = D.listas[0]?.[0];
-    const fs = filas();
+    const fs = filas(), fuera = fueraDeLista(listaSel);
     z.innerHTML = `<div class="chips">${D.listas.map(([k, l]) => `<span class="chip ${k === listaSel ? 'on' : ''}" data-lista="${k}" style="${k === listaSel ? 'background:var(--side)' : ''}">${esc(l)} <span class="n">${opciones(k).length}</span></span>`).join('')}</div>
       <p class="small muted" style="margin:0 0 10px">${AYUDA_LISTA[listaSel] || ''}</p>
       ${crear ? `<div class="row" style="margin-bottom:10px"><input type="text" id="op-nueva" placeholder="Nueva opción…"><button class="btn pri" id="op-add">＋ Añadir</button></div>` : ''}
       <div class="lista" style="max-height:330px;overflow:auto">${fs.map((o, i) => { const n = USOS[listaSel]?.(o.valor) || 0; return `<div class="opc" data-op="${o.id}"><span title="${esc(o.valor)}">${esc(o.valor)}</span><span class="n">${n ? `${n} en uso` : ''}</span>
         ${crear ? `<button class="mini" data-mover="-1" ${i ? '' : 'disabled'} title="Subir">▲</button><button class="mini" data-mover="1" ${i < fs.length - 1 ? '' : 'disabled'} title="Bajar">▼</button><button class="mini" data-renombrar title="Cambiar el texto">✏️</button>` : ''}
         ${quitar ? '<button class="mini" data-quitar title="Quitar de la lista">🗑</button>' : ''}</div>`; }).join('') || '<div class="muted small">La lista está vacía.</div>'}</div>
+      ${crear && fuera.length ? `<div class="aviso-lista"><span class="grow">${fuera.length === 1 ? 'Hay 1 valor' : `Hay ${fuera.length} valores`} en las fichas que no está${fuera.length === 1 ? '' : 'n'} en la lista (escritos a mano, del Directorio Activo o de un Excel): <i>${fuera.slice(0, 4).map(esc).join(', ')}${fuera.length > 4 ? '…' : ''}</i></span><button class="btn sm" id="op-usados">＋ Añadirlos</button></div>` : ''}
       ${!crear && !quitar ? '<p class="small muted">Para cambiar las listas hace falta el permiso «Desplegables» en Acceso y permisos.</p>' : ''}`;
     const inp = $('#op-nueva', z);
     const add = async () => {
@@ -171,6 +190,7 @@ function activarDesplegables(el) {
       catch (e) { toast(e.message, 'error'); }
     };
     $('#op-add', z)?.addEventListener('click', add);
+    $('#op-usados', z)?.addEventListener('click', async (e) => { e.target.disabled = true; const n = await añadirALista(listaSel, fuera); await acc.refrescar(); toast(n === 1 ? '1 opción añadida' : `${n} opciones añadidas`); });
     inp?.addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
   };
   on(z, '[data-lista]', 'click', (e, c) => { listaSel = c.dataset.lista; pintar(); });
@@ -199,7 +219,7 @@ function activarDesplegables(el) {
 
 function formCat(id = null) {
   const c = id ? D.ix.categorias.get(id) : { icono: '📦', color: PALETA[(D.t.categorias || []).length % PALETA.length], orden: (D.t.categorias || []).length };
-  const defs = [{ t: 'html', c: '', html: `<label class="f"><span>Icono</span><button type="button" class="icono-btn" id="ic-btn" title="Elegir icono"><span id="ic-ver">${esc(c.icono || '📦')}</span><small>cambiar</small></button><input type="hidden" name="icono" value="${esc(c.icono || '📦')}"></label>` }, { n: 'nombre', l: 'Nombre', req: true, c: 'c2' }, { t: 'html', c: '', html: `<label class="f"><span>Color</span><input type="color" name="color" value="${esc(c.color || '#888888')}" style="height:38px;width:100%;border:1px solid var(--line);border-radius:9px"></label>` }, { n: 'orden', l: 'Orden', t: 'number', step: '1' }];
+  const defs = [{ t: 'html', c: '', html: `<label class="f"><span>Icono</span><button type="button" class="icono-btn" id="ic-btn" title="Elegir icono"><span id="ic-ver">${esc(c.icono || '📦')}</span><small>cambiar</small></button><input type="hidden" name="icono" value="${esc(c.icono || '📦')}"></label>` }, { n: 'nombre', l: 'Nombre', req: true, c: 'c2' }, { t: 'html', c: '', html: `<label class="f"><span>Color</span><input type="color" name="color" value="${esc(c.color || '#888888')}" style="height:38px;width:100%;border:1px solid var(--line);border-radius:9px"></label>` }, { n: 'orden', l: 'Orden', t: 'number', step: '1' }, { n: 'sim', l: '📶 Admite tarjeta SIM (móvil, tablet, PDA, Mi-Fi…): sus equipos pueden llevar una línea', t: 'check', c: 'c4' }];
   const m = modal({
     titulo: id ? 'Editar tipo de activo' : 'Nuevo tipo de activo', ancho: 560, cuerpo: `<div class="form">${form(defs, c)}</div><p class="small muted">Pulsa el icono para elegir otro. Si no está el que buscas, escríbelo o pégalo aquí: <input type="text" id="ic-otro" style="width:90px;display:inline-block;padding:3px 8px" placeholder="emoji"></p>`,
     botones: [...(id ? [{ t: '🗑 Eliminar', cls: 'peligro', izq: true, fn: async () => { await inv('eliminar', { tabla: 'categorias', id }); await acc.refrescar(); } }] : []), { t: 'Cancelar' },

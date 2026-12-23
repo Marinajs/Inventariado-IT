@@ -2,7 +2,7 @@
 import {
   D, acc, FICHAS, inv, $, esc, on, toast, puede, modal, confirmar, form, leerForm, fecha, euros, ESTADOS, estado, badgeEstado, cat, tagCat,
   persona, proveedor, nomPersona, nomActivo, fotoURL, avatar, miniatura, extras, ticketHTML, extrasHTML, activarExtras, leerExtras,
-  fotoPick, activarFoto, verImagen, norm, ordenar, th, activarOrden, imprimir, colorDe, simsDeActivo, telefono,
+  fotoPick, activarFoto, verImagen, norm, ordenar, th, activarOrden, imprimir, colorDe, simsDeActivo, telefono, admiteSim,
 } from './core.js';
 import { tabAdjuntos, tabHistorial, dialogoAsignar, dialogoEstado, pestañas, adjuntosDe } from './comunes.js';
 import { hojaEntrega } from './hoja.js';
@@ -173,7 +173,7 @@ export function abrirActivo(id, tabInicial) {
           ${puede('asignar') ? '<button class="btn sm" data-a="hoja">✍️ Hoja de entrega</button>' : ''}
           ${puede('prestamos') && a.estado === 'Disponible' ? '<button class="btn sm" data-a="prestar">🔁 Prestar</button>' : ''}
           <button class="btn sm" data-a="qr">🏷️ Etiqueta QR</button>
-          ${puede('sims') ? '<button class="btn sm" data-a="linea" title="Dar de alta una línea SIM en este equipo">📶 Línea SIM</button>' : ''}
+          ${puede('sims') && (admiteSim(a) || lineas.length) ? '<button class="btn sm" data-a="linea" title="Poner o quitar líneas SIM de este equipo">📶 Línea SIM</button>' : ''}
           ${puede('activos_crear') ? '<button class="btn sm" data-a="duplicar">⧉ Duplicar</button>' : ''}
           ${puede('activos_eliminar') ? '<button class="btn sm peligro" data-a="borrar">🗑 Eliminar</button>' : ''}
         </div></div></div>
@@ -203,7 +203,7 @@ export function abrirActivo(id, tabInicial) {
     if (k === 'hoja') hojaEntrega({ persona_id: a.persona_id, activos: [id], alGuardar: pintar });
     if (k === 'prestar') acc.nuevoPrestamo?.({ activo_id: id }, pintar);
     if (k === 'qr') etiquetas([id]);
-    if (k === 'linea') acc.formSim?.(null, { activo_id: id });
+    if (k === 'linea') acc.lineasEquipo?.(id);
     if (k === 'duplicar') { const copia = { ...a }; delete copia.id; copia.codigo = ''; copia.serial = ''; copia.persona_id = null; copia.estado = 'Disponible'; copia.foto = a.foto; formActivo(null, copia); }
     if (k === 'borrar') {
       if (!await confirmar(`¿Eliminar definitivamente <b>${esc(nomActivo(a))}</b>? Se borran también sus documentos y préstamos. El histórico conserva que existió.`, { peligro: true, si: 'Eliminar' })) return;

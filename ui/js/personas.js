@@ -2,7 +2,7 @@
 import {
   D, acc, FICHAS, inv, $, $$, esc, on, toast, puede, modal, confirmar, form, leerForm, fecha, ESTADOS, badgeEstado, tagCat, cat,
   persona, activo, nomPersona, nomActivo, avatar, miniatura, extras, extrasHTML, activarExtras, leerExtras, fotoPick, activarFoto,
-  verImagen, fotoURL, colorDe, norm, opcionesPersonas, ordenar, th, activarOrden, conAcceso, opciones, simsDePersona, simsDeActivo, telefono,
+  verImagen, fotoURL, colorDe, norm, opcionesPersonas, ordenar, th, activarOrden, conAcceso, simsDePersona, simsDeActivo, telefono,
 } from './core.js';
 import { tabAdjuntos, tabHistorial, dialogoAsignar, dialogoEstado, pestañas, adjuntosDe } from './comunes.js';
 import { hojaEntrega } from './hoja.js';
@@ -17,11 +17,12 @@ export function render(el) {
   el.innerHTML = `<div class="cabecera"><div><h1>Fichas de usuario</h1><div class="sub">${ps.filter(p => p.activo).length} activos · ${ps.filter(p => !p.activo).length} de baja</div></div>
     <div class="right row"><input type="search" id="fp-q" placeholder="Buscar nombre, usuario, correo…" value="${esc(F.q)}" style="width:260px">
       <button class="btn ${F.vista === 'tabla' ? 'pri' : ''} ico" data-vista="tabla" title="Tabla">☰</button><button class="btn ${F.vista === 'tarjetas' ? 'pri' : ''} ico" data-vista="tarjetas" title="Tarjetas">▦</button>
-      ${puede('personas_crear') ? '<button class="btn pri" id="nuevo">＋ Nueva ficha</button>' : ''}</div></div>
+      ${puede('importar') || puede('exportar') ? '<button class="btn" id="fp-excel" title="Importar o exportar las fichas de usuario en Excel">📊 Excel</button>' : ''}      ${puede('personas_crear') ? '<button class="btn pri" id="nuevo">＋ Nueva ficha</button>' : ''}</div></div>
     <div class="chips" id="fp-est"></div><div class="chips" id="fp-dpto"></div><div id="lista"></div>`;
   $('#fp-q', el).addEventListener('input', (e) => { F.q = e.target.value; pintar(el); });
   on(el, '[data-vista]', 'click', (e, b) => { F.vista = b.dataset.vista; localStorage.vistaPersonas = F.vista; acc.repintar(); });
   $('#nuevo', el)?.addEventListener('click', () => formPersona());
+  $('#fp-excel', el)?.addEventListener('click', () => modal({ titulo: '📊 Fichas de usuario en Excel', ancho: 460, cuerpo: '<p style="margin-top:0">Importa una lista de usuarios para crear sus fichas de una vez (los que ya existen, por usuario o correo, se actualizan), o saca las fichas a un Excel.</p>', botones: [{ t: 'Cancelar' }, ...(puede('exportar') ? [{ t: '⬇️ Exportar usuarios', fn: () => acc.ir('datos', { sub: 'exportar', ver: 'personas' }) }] : []), ...(puede('importar') ? [{ t: '⬆️ Importar usuarios', cls: 'pri', fn: () => acc.ir('datos', { sub: 'importar' }) }] : [])] }));
   on(el, '[data-fest]', 'click', (e, c) => { F.est = c.dataset.fest; pintar(el); });
   on(el, '[data-fd]', 'click', (e, c) => { const d = c.dataset.fd; if (d === '*') F.dpto.clear(); else if (e.ctrlKey) { F.dpto.has(d) ? F.dpto.delete(d) : F.dpto.add(d); } else { const solo = F.dpto.has(d) && F.dpto.size === 1; F.dpto.clear(); if (!solo) F.dpto.add(d); } pintar(el); });
   on(el, '[data-id]', 'click', (e, r) => abrirPersona(+r.dataset.id));
@@ -271,13 +272,11 @@ function pintarAccesoAd(el, p) {
 export function formPersona(id = null) {
   const p = id ? D.ix.personas.get(id) : { fecha_alta: D.hoy, activo: 1 };
   // sugerencias de los desplegables de Ajustes; se puede escribir otro (las cuentas del AD traen el suyo)
-  const dptos = opciones('departamento').length ? opciones('departamento') : [...new Set((D.t.personas || []).map(x => x.departamento).filter(Boolean))].sort();
-  const cargos = opciones('cargo').length ? opciones('cargo') : [...new Set((D.t.personas || []).map(x => x.cargo).filter(Boolean))].sort();
   const defs = [
     { t: 'html', c: 'c4', html: fotoPick(p.foto, '👤') },
     { n: 'nombre', l: 'Nombre', req: true, c: 'c2' }, { n: 'apellidos', l: 'Apellidos', c: 'c2' },
     { n: 'usuario', l: 'Nombre de usuario (dominio)', ph: 'Ej.: ana.garcia' }, { n: 'email', l: 'Correo', t: 'email', c: 'c2' }, { n: 'telefono', l: 'Teléfono / extensión' },
-    { n: 'departamento', l: 'Departamento', dl: dptos }, { n: 'cargo', l: 'Cargo', dl: cargos }, { n: 'ubicacion', l: 'Ubicación / sede', t: 'lista', lista: 'ubicacion', vacia: '— Sin ubicación —' }, { n: 'fecha_alta', l: 'Fecha de alta', t: 'date' },
+    { n: 'departamento', l: 'Departamento', t: 'lista', lista: 'departamento', vacia: '— Sin departamento —' }, { n: 'cargo', l: 'Cargo', t: 'lista', lista: 'cargo', vacia: '— Sin cargo —' }, { n: 'ubicacion', l: 'Ubicación / sede', t: 'lista', lista: 'ubicacion', vacia: '— Sin ubicación —' }, { n: 'fecha_alta', l: 'Fecha de alta', t: 'date' },
     { n: 'notas', l: 'Notas', t: 'textarea', c: 'c4' },
     { t: 'grupo', l: 'Campos extra <span style="text-transform:none;font-weight:400;letter-spacing:0">— si se dejan vacíos no aparecen en la ficha</span>' },
     { t: 'html', html: extrasHTML(p.extras) },

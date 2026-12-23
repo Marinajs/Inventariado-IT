@@ -72,6 +72,8 @@ export const ESTADOS = [
 export const estado = (n) => ESTADOS.find(e => e.n === n) || { n: n || '—', c: '#8b92a3', i: '•' };
 export const badgeEstado = (n) => { const e = estado(n); return `<span class="badge" style="background:${e.c}1c;color:${e.c}"><span class="dot" style="background:${e.c}"></span>${esc(e.n)}</span>`; };
 export const cat = (id) => D.ix.categorias?.get(+id) || { nombre: 'Sin categoría', icono: '📦', color: '#8b92a3' };
+/** El tipo del equipo admite tarjeta SIM (se marca en Ajustes → Tipos de activo). */
+export const admiteSim = (a) => !!(a && cat(a.categoria_id).sim);
 export const tagCat = (id) => { const c = cat(id); return `<span class="tag" style="border-color:${c.color}55;background:${c.color}12">${c.icono || ''} ${esc(c.nombre)}</span>`; };
 export const persona = (id) => id ? D.ix.personas?.get(+id) : null;
 export const activo = (id) => id ? D.ix.activos?.get(+id) : null;

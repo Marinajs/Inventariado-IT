@@ -1,10 +1,13 @@
 // Pestaña Datos: gráficas, exportación a Excel con elección de campos e importación.
-import { D, acc, inv, $, $$, esc, on, toast, puede, modal, fecha, euros, ESTADOS, estado, cat, persona, proveedor, activo, nomPersona, extras, colorDe, norm, dialogo, iso8601, simPersonaId, simLibres, simsDeActivo, telefono } from './core.js';
+import { D, acc, inv, $, $$, esc, on, toast, puede, modal, fecha, euros, ESTADOS, estado, cat, persona, proveedor, activo, nomPersona, extras, colorDe, norm, dialogo, iso8601, simPersonaId, simLibres, simsDeActivo, telefono, opciones } from './core.js';
+import { añadirALista } from './ajustes.js';
 
 let sub = null;
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
-export function render(el) {
+export function render(el, arg) {
+  // acceso directo desde otra pestaña: {sub: 'importar' | 'exportar', ver: conjunto que sale marcado}
+  if (arg?.sub) { sub = arg.sub; if (arg.ver) { EX.ver = arg.ver; EX.marcados = new Set([arg.ver]); } arg.sub = null; }
   const subs = [...(puede('datos') ? [['graficas', '📊 Gráficas']] : []), ...(puede('exportar') ? [['exportar', '⬇️ Exportar a Excel']] : []), ...(puede('importar') ? [['importar', '⬆️ Importar desde Excel']] : [])];
   if (!subs.find(s => s[0] === sub)) sub = subs[0]?.[0];
   el.innerHTML = `<div class="cabecera"><div><h1>Datos</h1><div class="sub">Gráficas del inventario y Excel de entrada y salida</div></div></div>
@@ -126,7 +129,7 @@ function conjuntos() {
       ['acceso', 'Acceso a la app', p => p.login ? ({ superadmin: 'Súper Admin', admin: 'Admin' }[p.rol] || 'Personalizado') : ''], ['notas', 'Notas'], ['extras', 'Campos extra', p => ext(p.extras)]] },
   };
   if (D.t.sims) c.sims = { l: '📶 Tarjetas SIM', filas: () => D.t.sims, cols: [
-    ['numero', 'Número', s => telefono(s.numero)], ['icc', 'ICC'], ['equipo', 'Equipo', s => activo(s.activo_id)?.nombre], ['codigo', 'Código del equipo', s => activo(s.activo_id)?.codigo],
+    ['numero', 'Número móvil', s => telefono(s.numero)], ['icc', 'ICC'], ['equipo', 'Equipo', s => activo(s.activo_id)?.nombre], ['codigo', 'Código del equipo', s => activo(s.activo_id)?.codigo],
     ['persona', 'Usuario', s => nomPersona(persona(simPersonaId(s)))], ['dpto', 'Departamento', s => persona(simPersonaId(s))?.departamento], ['fecha_alta', 'Fecha de alta', s => fecha(s.fecha_alta)],
     ['pin', 'PIN', null, true], ['puk', 'PUK', null, true], ['desbloqueo', 'Código de desbloqueo', null, true], ['notas', 'Notas'], ['extras', 'Campos extra', s => ext(s.extras)]] };
   if (D.t.prestamos) c.prestamos = { l: '🔁 Préstamos', filas: () => D.t.prestamos, cols: [['equipo', 'Equipo', p => activo(p.activo_id)?.nombre], ['serial', 'Nº de serie', p => activo(p.activo_id)?.serial], ['persona', 'Usuario', p => nomPersona(persona(p.persona_id))], ['desde', 'Desde', p => fecha(p.desde)], ['hasta', 'Hasta', p => fecha(p.hasta)], ['devuelto', 'Devuelto', p => fecha(p.devuelto)], ['estado', 'Estado', p => p.estado === 'activo' && p.hasta < D.hoy ? 'vencido' : p.estado], ['motivo', 'Motivo']] };
@@ -197,16 +200,30 @@ const DESTINOS = {
     ['nombre', 'Nombre', ['nombre']], ['apellidos', 'Apellidos', ['apellidos', 'apellido']], ['usuario', 'Usuario', ['usuario', 'login', 'nombre usuario', 'samaccountname']], ['email', 'Correo', ['correo', 'email', 'e-mail', 'mail']],
     ['telefono', 'Teléfono', ['telefono', 'movil', 'extension']], ['departamento', 'Departamento', ['departamento', 'dpto', 'area']], ['cargo', 'Cargo', ['cargo', 'puesto']], ['ubicacion', 'Ubicación', ['ubicacion', 'sede']],
     ['fecha_alta', 'Fecha de alta', ['fecha alta', 'alta']], ['notas', 'Notas', ['notas', 'observaciones']]] },
+  sims: { l: 'Líneas SIM', permiso: 'sims', campos: [
+    ['numero', 'Número móvil', ['numero', 'numero movil', 'movil', 'telefono', 'linea', 'numero de telefono']], ['icc', 'ICC', ['icc', 'iccid', 'numero de tarjeta', 'tarjeta']],
+    ['equipo', 'Equipo (código, nº de serie o nombre)', ['equipo', 'activo', 'dispositivo', 'codigo', 'imei']], ['persona', 'Usuario, si no va en un equipo (nombre, usuario o correo)', ['usuario', 'asignado', 'asignado a', 'persona', 'empleado']],
+    ['pin', 'PIN', ['pin']], ['puk', 'PUK', ['puk']], ['desbloqueo', 'Código de desbloqueo', ['desbloqueo', 'codigo de desbloqueo', 'codigo desbloqueo']],
+    ['fecha_alta', 'Fecha de alta', ['fecha alta', 'alta']], ['notas', 'Notas', ['notas', 'observaciones']]] },
 };
+/** Cómo se reconoce que una fila ya existe: así se actualiza en vez de repetirla. */
+const YA_EXISTE = {
+  activos: { l: 'mismo código o nº de serie', buscar: (o) => (D.t.activos || []).find(a => (o.codigo && norm(a.codigo || '') === norm(o.codigo)) || (o.serial && norm(a.serial || '') === norm(o.serial))) },
+  personas: { l: 'mismo usuario o correo', buscar: (o) => (D.t.personas || []).find(p => (o.usuario && norm(p.usuario || '') === norm(o.usuario)) || (o.email && norm(p.email || '') === norm(o.email))) },
+  sims: { l: 'mismo número', buscar: (o) => { const c = String(o.numero || '').replace(/\D/g, ''); return c && (D.t.sims || []).find(s => String(s.numero || '').replace(/\D/g, '') === c); } },
+};
+const destinos = () => Object.entries(DESTINOS).filter(([, d]) => !d.permiso || puede(d.permiso));
+/** dd/mm/aaaa → aaaa-mm-dd */
+const fechaISO = (v) => { if (v && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v)) { const [dd, mm, yy] = v.split('/'); return `${yy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`; } return v; };
 
 function importar(c) {
   c.innerHTML = `<div class="panel" style="max-width:820px"><div class="pb" style="padding-top:16px">
-    <p style="margin-top:0">Carga un Excel con una fila de cabeceras. Después eliges a qué campo va cada columna (se emparejan solas si los nombres se parecen). Las categorías, usuarios y proveedores se buscan por su nombre.</p>
+    <p style="margin-top:0">Carga un Excel con una fila de cabeceras. Después eliges a qué campo va cada columna (se emparejan solas si los nombres se parecen). Las categorías, usuarios y proveedores se buscan por su nombre. Si una fila ya existe (mismo usuario o correo, mismo código o nº de serie, mismo número de línea) se actualiza en vez de repetirse.</p>
     <div class="row"><button class="btn pri" id="im-f">📂 Elegir Excel…</button><button class="btn" id="im-pl">⬇️ Descargar plantilla</button></div></div></div><div id="im-paso" style="margin-top:16px"></div>`;
   $('#im-pl', c).onclick = async () => {
     const ruta = await dialogo.save({ defaultPath: 'Plantilla inventario.xlsx', filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
     if (!ruta) return;
-    await inv('exportar_excel', { ruta, hojas: Object.values(DESTINOS).map(d => ({ nombre: d.l, cabeceras: d.campos.map(x => x[1]), filas: [] })) }).then(() => toast('Plantilla guardada')).catch(e => toast(e.message, 'error'));
+    await inv('exportar_excel', { ruta, hojas: destinos().map(([, d]) => ({ nombre: d.l, cabeceras: d.campos.map(x => x[1]), filas: [] })) }).then(() => toast('Plantilla guardada')).catch(e => toast(e.message, 'error'));
   };
   $('#im-f', c).onclick = async () => {
     const ruta = await dialogo.open({ filters: [{ name: 'Excel', extensions: ['xlsx', 'xls', 'xlsm', 'ods', 'csv'] }] });
@@ -218,45 +235,82 @@ function importar(c) {
 function pasoMapeo(el, hojas) {
   hojas = hojas.filter(h => h.cabeceras.length);
   if (!hojas.length) return toast('El Excel no tiene datos', 'error');
-  let h = 0, dest = /usuar|personal|emplead/i.test(hojas[0].nombre) ? 'personas' : 'activos';
+  const adivinar = (n) => /usuar|personal|emplead/i.test(n) ? 'personas' : /sim|l[ií]nea|tel[eé]fono|m[oó]vil/i.test(n) && puede('sims') ? 'sims' : 'activos';
+  let h = 0, dest = adivinar(hojas[0].nombre), dup = 'actualizar';
   const pintar = () => {
-    const hoja = hojas[h], d = DESTINOS[dest];
+    const hoja = hojas[h], d = DESTINOS[dest], clave = dest === 'sims' ? 'numero' : 'nombre';
     const auto = (sin) => hoja.cabeceras.findIndex(x => sin.includes(norm(x).replace(/[^a-z0-9/ ]/g, '').trim()));
+    const listas = puede('desplegables_crear') ? { activos: ['ubicacion'], personas: ['departamento', 'cargo', 'ubicacion'] }[dest] || [] : [];
     el.innerHTML = `<div class="panel"><div class="ph"><h3>Emparejar columnas</h3></div><div class="pb">
-      <div class="row" style="margin-bottom:12px"><label class="f" style="width:240px"><span>Hoja</span><select id="im-h">${hojas.map((x, i) => `<option value="${i}" ${i === h ? 'selected' : ''}>${esc(x.nombre)} (${x.filas.length} filas)</option>`).join('')}</select></label>
-      <label class="f" style="width:200px"><span>Importar como</span><select id="im-d">${Object.entries(DESTINOS).map(([k, v]) => `<option value="${k}" ${k === dest ? 'selected' : ''}>${v.l}</option>`).join('')}</select></label></div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px 18px">${d.campos.map(([k, l, sin]) => { const a = auto(sin); return `<label class="f"><span>${l}</span><select data-map="${k}"><option value="-1">— No importar —</option>${hoja.cabeceras.map((x, i) => `<option value="${i}" ${i === a ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`; }).join('')}</div>
+      <div class="row wrap" style="margin-bottom:12px;align-items:flex-end"><label class="f" style="width:240px"><span>Hoja</span><select id="im-h">${hojas.map((x, i) => `<option value="${i}" ${i === h ? 'selected' : ''}>${esc(x.nombre)} (${x.filas.length} filas)</option>`).join('')}</select></label>
+      <label class="f" style="width:200px"><span>Importar como</span><select id="im-d">${destinos().map(([k, v]) => `<option value="${k}" ${k === dest ? 'selected' : ''}>${v.l}</option>`).join('')}</select></label>
+      <label class="f" style="width:300px"><span>Si ya existe (${YA_EXISTE[dest].l})</span><select id="im-dup"><option value="actualizar" ${dup === 'actualizar' ? 'selected' : ''}>Actualizar sus datos con los del Excel</option><option value="saltar" ${dup === 'saltar' ? 'selected' : ''}>Dejarlo como está (saltar la fila)</option><option value="crear" ${dup === 'crear' ? 'selected' : ''}>Crear otro igualmente</option></select></label></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px 18px">${d.campos.map(([k, l, sin]) => { const a = auto(sin); return `<label class="f"><span>${l}${k === clave ? ' *' : ''}</span><select data-map="${k}"><option value="-1">— No importar —</option>${hoja.cabeceras.map((x, i) => `<option value="${i}" ${i === a ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`; }).join('')}</div>
+      ${listas.length ? `<label class="check" style="margin-top:12px"><input type="checkbox" id="im-listas" checked> Añadir a los desplegables (Ajustes → Desplegables) los ${listas.map(l => ({ departamento: 'departamentos', cargo: 'cargos', ubicacion: 'ubicaciones' })[l]).join(', ').replace(/, ([^,]*)$/, ' y $1')} nuevos</label>` : ''}
+      ${dest === 'sims' ? '<p class="small muted" style="margin:10px 0 0">🔒 El PIN, el PUK y el código de desbloqueo se guardan cifrados. Si se indica el equipo, el usuario es el de ese equipo.</p>' : ''}
       <h3 style="margin:16px 0 8px">Vista previa</h3><div class="tabla-wrap" style="max-height:220px"><table class="t"><thead><tr>${hoja.cabeceras.map(x => `<th class="sin">${esc(x)}</th>`).join('')}</tr></thead><tbody>${hoja.filas.slice(0, 5).map(f => `<tr>${hoja.cabeceras.map((_, i) => `<td>${esc(f[i] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
       <div class="row" style="margin-top:14px"><span class="muted">${hoja.filas.length} filas</span><button class="btn pri right" id="im-ok">⬆️ Importar ${hoja.filas.length} ${d.l.toLowerCase()}</button></div></div></div>`;
     $('#im-h', el).onchange = (e) => { h = +e.target.value; pintar(); };
     $('#im-d', el).onchange = (e) => { dest = e.target.value; pintar(); };
+    $('#im-dup', el).onchange = (e) => { dup = e.target.value; };
     $('#im-ok', el).onclick = async (ev) => {
       const map = Object.fromEntries($$('[data-map]', el).map(s => [s.dataset.map, +s.value]).filter(x => x[1] >= 0));
-      if (map.nombre === undefined) return toast('Empareja al menos la columna «Nombre»', 'error');
-      const avisos = [];
+      if (map[clave] === undefined) return toast(`Empareja al menos la columna «${d.campos.find(c => c[0] === clave)[1]}»`, 'error');
+      const avisos = [], origen = [], vistos = new Set();
+      let nAct = 0, nSalt = 0;
       const buscarPersona = (t) => { const n = norm(t); return (D.t.personas || []).find(p => [nomPersona(p), p.usuario, p.email].some(x => x && norm(x) === n)); };
-      const filas = hoja.filas.map((f, i) => {
+      const buscarEquipo = (t) => { const n = norm(t); return (D.t.activos || []).find(a => [a.codigo, a.serial].some(x => x && norm(x) === n)) || (D.t.activos || []).find(a => norm(a.nombre || '') === n); };
+      // claves para no repetir dentro del mismo Excel
+      const llaves = (o) => dest === 'personas' ? [o.usuario && 'u' + norm(o.usuario), o.email && 'e' + norm(o.email)] : dest === 'sims' ? ['n' + String(o.numero || '').replace(/\D/g, '')] : [o.codigo && 'c' + norm(o.codigo), o.serial && 's' + norm(o.serial)];
+      const filas = [];
+      hoja.filas.forEach((f, i) => {
         const g = (k) => map[k] === undefined ? null : f[map[k]];
         const s = (k) => { const v = g(k); return v === null || v === undefined ? null : String(v).trim(); };
-        if (!s('nombre')) return null;
+        if (!s(clave)) return;
         const o = {};
-        if (dest === 'personas') { for (const [k] of DESTINOS.personas.campos) if (map[k] !== undefined) o[k] = s(k); return o; }
-        for (const k of ['nombre', 'marca', 'modelo', 'serial', 'codigo', 'ubicacion', 'ticket', 'notas', 'fecha_alta', 'fecha_compra', 'garantia_hasta']) if (map[k] !== undefined) o[k] = s(k);
-        if (map.precio !== undefined) { const v = g('precio'); o.precio = typeof v === 'number' ? v : (parseFloat(String(v || '').replace(/[€\s.]/g, '').replace(',', '.')) || null); }
-        if (s('categoria')) { const k = (D.t.categorias || []).find(x => norm(x.nombre) === norm(s('categoria'))); if (k) o.categoria_id = k.id; else avisos.push(`Fila ${i + 2}: tipo «${s('categoria')}» no existe`); }
-        if (s('estado')) { const e = ESTADOS.find(x => norm(x.n) === norm(s('estado'))); if (e) o.estado = e.n; }
-        if (s('persona')) { const p = buscarPersona(s('persona')); if (p) o.persona_id = p.id; else avisos.push(`Fila ${i + 2}: usuario «${s('persona')}» no encontrado`); }
-        if (s('proveedor') && D.t.proveedores) { const p = D.t.proveedores.find(x => norm(x.nombre) === norm(s('proveedor'))); if (p) o.proveedor_id = p.id; }
-        for (const k of ['fecha_alta', 'fecha_compra', 'garantia_hasta']) if (o[k] && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(o[k])) { const [dd, mm, yy] = o[k].split('/'); o[k] = `${yy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`; }
-        return o;
-      }).filter(Boolean);
+        if (dest === 'personas') { for (const [k] of DESTINOS.personas.campos) if (map[k] !== undefined) o[k] = s(k); }
+        else if (dest === 'sims') {
+          for (const k of ['numero', 'icc', 'pin', 'puk', 'desbloqueo', 'notas', 'fecha_alta']) if (map[k] !== undefined) o[k] = s(k);
+          if (s('equipo')) { const a = buscarEquipo(s('equipo')); if (a) o.activo_id = a.id; else avisos.push(`Fila ${i + 2}: equipo «${s('equipo')}» no encontrado`); }
+          if (!o.activo_id && s('persona')) { const p = buscarPersona(s('persona')); if (p) o.persona_id = p.id; else avisos.push(`Fila ${i + 2}: usuario «${s('persona')}» no encontrado`); }
+        } else {
+          for (const k of ['nombre', 'marca', 'modelo', 'serial', 'codigo', 'ubicacion', 'ticket', 'notas', 'fecha_alta', 'fecha_compra', 'garantia_hasta']) if (map[k] !== undefined) o[k] = s(k);
+          if (map.precio !== undefined) { const v = g('precio'); o.precio = typeof v === 'number' ? v : (parseFloat(String(v || '').replace(/[€\s.]/g, '').replace(',', '.')) || null); }
+          if (s('categoria')) { const k = (D.t.categorias || []).find(x => norm(x.nombre) === norm(s('categoria'))); if (k) o.categoria_id = k.id; else avisos.push(`Fila ${i + 2}: tipo «${s('categoria')}» no existe`); }
+          if (s('estado')) { const e = ESTADOS.find(x => norm(x.n) === norm(s('estado'))); if (e) o.estado = e.n; }
+          if (s('persona')) { const p = buscarPersona(s('persona')); if (p) o.persona_id = p.id; else avisos.push(`Fila ${i + 2}: usuario «${s('persona')}» no encontrado`); }
+          if (s('proveedor') && D.t.proveedores) { const p = D.t.proveedores.find(x => norm(x.nombre) === norm(s('proveedor'))); if (p) o.proveedor_id = p.id; }
+        }
+        for (const k of ['fecha_alta', 'fecha_compra', 'garantia_hasta']) if (o[k]) o[k] = fechaISO(o[k]);
+        const ll = llaves(o).filter(Boolean);
+        if (dup !== 'crear' && ll.some(x => vistos.has(x))) { avisos.push(`Fila ${i + 2}: repetida en el propio Excel, se salta`); nSalt++; return; }
+        ll.forEach(x => vistos.add(x));
+        const ya = dup === 'crear' ? null : YA_EXISTE[dest].buscar(o);
+        if (ya && dup === 'saltar') { nSalt++; return; }
+        if (ya) { for (const k of Object.keys(o)) if (o[k] === null || o[k] === '') delete o[k]; o.id = ya.id; nAct++; }
+        filas.push(o); origen.push(i + 2);
+      });
+      if (!filas.length) return toast(nSalt ? `No hay nada nuevo: ${nSalt} filas ya existían` : 'No hay filas con datos', 'error');
+      const añadir = listas.length && $('#im-listas', el)?.checked;
       ev.target.disabled = true;
       try {
         const n = await inv('guardar_varios', { tabla: dest, filas });
-        toast(`${n} ${d.l.toLowerCase()} importados`);
+        let nOp = 0;
+        if (añadir) for (const l of listas) {
+          const hay = new Set(opciones(l).map(v => v.toLowerCase()));
+          const nuevos = [...new Map(filas.map(o => (o[l] || '').trim()).filter(v => v && !hay.has(v.toLowerCase())).map(v => [v.toLowerCase(), v])).values()];
+          nOp += await añadirALista(l, nuevos);
+        }
         await acc.refrescar();
-        if (avisos.length) modal({ titulo: 'Importado con avisos', cuerpo: `<p>Se importaron ${n} filas. Revisa esto:</p><ul class="small">${avisos.slice(0, 80).map(a => `<li>${esc(a)}</li>`).join('')}</ul>` });
-      } catch (e) { toast(e.message, 'error'); ev.target.disabled = false; }
+        const pl = (k, uno, varios) => `${k} ${k === 1 ? uno : varios}`;
+        const partes = [pl(n - nAct, 'nuevo', 'nuevos'), nAct && pl(nAct, 'actualizado', 'actualizados'), nSalt && pl(nSalt, 'saltado', 'saltados'), nOp && pl(nOp, 'opción nueva en los desplegables', 'opciones nuevas en los desplegables')].filter(Boolean).join(' · ');
+        toast(`${d.l}: ${partes}`);
+        if (avisos.length) modal({ titulo: 'Importado con avisos', cuerpo: `<p>${partes}. Revisa esto:</p><ul class="small">${avisos.slice(0, 80).map(a => `<li>${esc(a)}</li>`).join('')}</ul>` });
+      } catch (e) {
+        // el servidor numera las filas que se le envían: se traduce a la fila del Excel
+        toast(e.message.replace(/^Fila (\d+):/, (_, k) => `Fila ${origen[+k - 2] ?? k} del Excel:`) + ' — no se ha importado nada', 'error');
+        ev.target.disabled = false;
+      }
     };
   };
   pintar();
