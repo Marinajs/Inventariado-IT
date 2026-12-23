@@ -2140,7 +2140,7 @@ dependencies = [
 
 [[package]]
 name = "inventario"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "base64 0.22.1",
  "calamine",
@@ -2165,7 +2165,7 @@ dependencies = [
 
 [[package]]
 name = "inventario-core"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2188,7 +2188,7 @@ dependencies = [
 
 [[package]]
 name = "inventario-servidor"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "axum",
  "axum-server",
