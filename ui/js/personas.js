@@ -8,21 +8,23 @@ import { tabAdjuntos, tabHistorial, dialogoAsignar, dialogoEstado, pestañas, ad
 import { hojaEntrega } from './hoja.js';
 
 const F = { q: '', est: 'activos', dpto: new Set(), vista: localStorage.vistaPersonas || 'tarjetas', orden: { k: 'nombre', dir: 1 } };
-const ROL = { superadmin: ['Súper Admin', '#d63a3a'], admin: ['Admin', '#257de0'], personalizado: ['Personalizado', '#6a4ce2'] };
+const ROL = { superadmin: ['Súper Admin', '#d63a3a'], admin: ['Admin', '#257de0'], personalizado: ['Usuario', '#0a9e62'] }; // «personalizado» = Usuario: empieza sin permisos
 
 const equiposDe = (pid) => (D.t.activos || []).filter(a => a.persona_id === pid);
 
-export function render(el) {
+export function render(el, arg) {
+  // desde la búsqueda de arriba: «Ver todas en Fichas de usuario»
+  if (arg && 'q' in arg) { F.q = arg.q; F.est = 'todos'; F.dpto.clear(); delete arg.q; }
   const ps = D.t.personas || [];
   el.innerHTML = `<div class="cabecera"><div><h1>Fichas de usuario</h1><div class="sub">${ps.filter(p => p.activo).length} activos · ${ps.filter(p => !p.activo).length} de baja</div></div>
-    <div class="right row"><input type="search" id="fp-q" placeholder="Buscar nombre, usuario, correo…" value="${esc(F.q)}" style="width:260px">
+    <div class="right row">
       <button class="btn ${F.vista === 'tabla' ? 'pri' : ''} ico" data-vista="tabla" title="Tabla">☰</button><button class="btn ${F.vista === 'tarjetas' ? 'pri' : ''} ico" data-vista="tarjetas" title="Tarjetas">▦</button>
       ${puede('importar') || puede('exportar') ? '<button class="btn" id="fp-excel" title="Importar o exportar las fichas de usuario en Excel">📊 Excel</button>' : ''}      ${puede('personas_crear') ? '<button class="btn pri" id="nuevo">＋ Nueva ficha</button>' : ''}</div></div>
     <div class="chips" id="fp-est"></div><div class="chips" id="fp-dpto"></div><div id="lista"></div>`;
-  $('#fp-q', el).addEventListener('input', (e) => { F.q = e.target.value; pintar(el); });
+  on(el, '[data-fq]', 'click', () => { F.q = ''; pintar(el); });
   on(el, '[data-vista]', 'click', (e, b) => { F.vista = b.dataset.vista; localStorage.vistaPersonas = F.vista; acc.repintar(); });
   $('#nuevo', el)?.addEventListener('click', () => formPersona());
-  $('#fp-excel', el)?.addEventListener('click', () => modal({ titulo: '📊 Fichas de usuario en Excel', ancho: 460, cuerpo: '<p style="margin-top:0">Importa una lista de usuarios para crear sus fichas de una vez (los que ya existen, por usuario o correo, se actualizan), o saca las fichas a un Excel.</p>', botones: [{ t: 'Cancelar' }, ...(puede('exportar') ? [{ t: '⬇️ Exportar usuarios', fn: () => acc.ir('datos', { sub: 'exportar', ver: 'personas' }) }] : []), ...(puede('importar') ? [{ t: '⬆️ Importar usuarios', cls: 'pri', fn: () => acc.ir('datos', { sub: 'importar' }) }] : [])] }));
+  $('#fp-excel', el)?.addEventListener('click', () => modal({ titulo: '📊 Fichas de usuario en Excel', ancho: 460, cuerpo: '<p style="margin-top:0">Importa una lista de usuarios para crear sus fichas de una vez (los que ya existen, por usuario o correo, se actualizan), o saca las fichas a un Excel.</p>', botones: [{ t: 'Cancelar' }, ...(puede('exportar') ? [{ t: '⬇️ Exportar usuarios', fn: () => acc.ir('datos', { sub: 'exportar', ver: 'personas' }) }] : []), ...(puede('importar') ? [{ t: '⬆️ Importar usuarios', cls: 'pri', fn: () => acc.ir('datos', { sub: 'importar', ver: 'personas' }) }] : [])] }));
   on(el, '[data-fest]', 'click', (e, c) => { F.est = c.dataset.fest; pintar(el); });
   on(el, '[data-fd]', 'click', (e, c) => { const d = c.dataset.fd; if (d === '*') F.dpto.clear(); else if (e.ctrlKey) { F.dpto.has(d) ? F.dpto.delete(d) : F.dpto.add(d); } else { const solo = F.dpto.has(d) && F.dpto.size === 1; F.dpto.clear(); if (!solo) F.dpto.add(d); } pintar(el); });
   on(el, '[data-id]', 'click', (e, r) => abrirPersona(+r.dataset.id));
@@ -37,7 +39,7 @@ function pintar(el) {
   const dptos = new Map();
   base.forEach(p => { const d = p.departamento || 'Sin departamento'; dptos.set(d, (dptos.get(d) || 0) + 1); });
   const cnt = (f) => ps.filter(f).length;
-  $('#fp-est', el).innerHTML = [['activos', '🟢 Activos', cnt(p => p.activo)], ['baja', '⚫ De baja', cnt(p => !p.activo)], ['acceso', '🔑 Con acceso a la app', cnt(p => conAcceso(p))], ['todos', 'Todos', ps.length]]
+  $('#fp-est', el).innerHTML = (F.q ? `<span class="chip on" data-fq title="Quitar la búsqueda" style="background:var(--primary)">🔎 «${esc(F.q)}» ✕</span>` : '') + [['activos', '🟢 Activos', cnt(p => p.activo)], ['baja', '⚫ De baja', cnt(p => !p.activo)], ['acceso', '🔑 Con acceso a la app', cnt(p => conAcceso(p))], ['todos', 'Todos', ps.length]]
     .map(([k, l, n]) => `<span class="chip ${F.est === k ? 'on' : ''}" data-fest="${k}" style="${F.est === k ? 'background:var(--side)' : ''}">${l} <span class="n">${n}</span></span>`).join('');
   $('#fp-dpto', el).innerHTML = `<span class="chip ${!F.dpto.size ? 'on' : ''}" data-fd="*" style="${!F.dpto.size ? 'background:#5b6272' : ''}">Todos los departamentos</span>` +
     [...dptos.entries()].sort().map(([d, n]) => { const on = F.dpto.has(d), c = colorDe(d); return `<span class="chip ${on ? 'on' : ''}" data-fd="${esc(d)}" style="${on ? `background:${c}` : `border-color:${c}66`}"><span class="dot" style="background:${on ? '#fff' : c}"></span>${esc(d)} <span class="n">${n}</span></span>`; }).join('');
@@ -207,7 +209,7 @@ function pintarAcceso(el, p) {
   if (p.origen === 'ad') return pintarAccesoAd(el, p);
   let rol = p.rol || 'admin';
   let perms = new Set(p.login ? (JSON.parse(p.permisos || '[]')) : D.permisosAdmin);
-  el.innerHTML = `<p class="muted" style="margin-top:0">Da acceso a la aplicación a esta persona y elige qué puede hacer. El <b>Súper Admin</b> lo puede todo; el <b>Admin</b> empieza con lo básico (crear fichas, asignar, adjuntar, ver gráficas y exportar) y puedes ajustarlo casilla a casilla.</p>
+  el.innerHTML = `<p class="muted" style="margin-top:0">Da acceso a la aplicación a esta persona y elige qué puede hacer. El <b>Súper Admin</b> lo puede todo; el <b>Admin</b> empieza con lo básico (crear fichas, asignar, adjuntar, ver gráficas y exportar) y el <b>Usuario</b> sin ningún permiso (solo consulta). En los dos puedes marcar o quitar casillas sin que cambie el rol.</p>
     <div class="form" style="max-width:720px"><label class="f c2"><span>Usuario de acceso</span><input type="text" id="ac-l" value="${esc(p.login || p.usuario || '')}"></label>
     <label class="f c2"><span>${p.login ? 'Nueva contraseña (vacío = no cambiar)' : 'Contraseña inicial'}</span><input type="password" id="ac-p" autocomplete="new-password"></label></div>
     <div class="chips" style="margin:14px 0 8px">${Object.entries(ROL).map(([k, [l, c]]) => `<span class="chip" data-rol="${k}" data-c="${c}">${l}</span>`).join('')}</div>
@@ -217,8 +219,8 @@ function pintarAcceso(el, p) {
     $$('[data-rol]', el).forEach(c => { const s = c.dataset.rol === rol; c.classList.toggle('on', s); c.style.background = s ? c.dataset.c : ''; });
     $('#ac-perms', el).innerHTML = D.permisos.map(([k, l]) => `<label class="check" style="${rol === 'superadmin' ? 'opacity:.6' : ''}"><input type="checkbox" data-perm="${k}" ${rol === 'superadmin' || perms.has(k) ? 'checked' : ''} ${rol === 'superadmin' ? 'disabled' : ''}> ${l}</label>`).join('');
   };
-  on(el, '[data-rol]', 'click', (e, c) => { rol = c.dataset.rol; if (rol === 'admin') perms = new Set(D.permisosAdmin); pintarPerms(); });
-  on(el, '[data-perm]', 'change', (e, c) => { c.checked ? perms.add(c.dataset.perm) : perms.delete(c.dataset.perm); if (rol === 'admin') { rol = 'personalizado'; pintarPerms(); } });
+  on(el, '[data-rol]', 'click', (e, c) => { rol = c.dataset.rol; if (rol === 'admin') perms = new Set(D.permisosAdmin); if (rol === 'personalizado') perms = new Set(); pintarPerms(); });
+  on(el, '[data-perm]', 'change', (e, c) => { c.checked ? perms.add(c.dataset.perm) : perms.delete(c.dataset.perm); });
   $('#ac-ok', el).onclick = async () => {
     try {
       await inv('guardar_acceso', { personaId: p.id, login: $('#ac-l', el).value, password: $('#ac-p', el).value || null, rol, permisos: [...perms] });
@@ -256,8 +258,8 @@ function pintarAccesoAd(el, p) {
     z.innerHTML = D.permisos.map(([k, l]) => `<label class="check" style="${fijo ? 'opacity:.6' : ''}"><input type="checkbox" data-perm="${k}" ${rol === 'superadmin' || (rol !== 'sin_acceso' && perms.has(k)) ? 'checked' : ''} ${fijo ? 'disabled' : ''}> ${l}</label>`).join('');
   };
   on(el, '#ad-man', 'change', (e, c) => { manual = c.checked; $('#ad-zona', el).classList.toggle('hidden', !manual); });
-  on(el, '[data-rol]', 'click', (e, c) => { rol = c.dataset.rol; if (rol === 'admin') perms = new Set(D.permisosAdmin); pintarPerms(); });
-  on(el, '[data-perm]', 'change', (e, c) => { c.checked ? perms.add(c.dataset.perm) : perms.delete(c.dataset.perm); if (rol === 'admin') { rol = 'personalizado'; pintarPerms(); } });
+  on(el, '[data-rol]', 'click', (e, c) => { rol = c.dataset.rol; if (rol === 'admin') perms = new Set(D.permisosAdmin); if (rol === 'personalizado') perms = new Set(); pintarPerms(); });
+  on(el, '[data-perm]', 'change', (e, c) => { c.checked ? perms.add(c.dataset.perm) : perms.delete(c.dataset.perm); });
   on(el, '#ac-ok', 'click', async () => {
     try {
       await inv('guardar_acceso', { personaId: p.id, rol, permisos: [...perms], manual });

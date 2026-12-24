@@ -12,7 +12,7 @@ export function render(el) {
   }
   const c = D.cfg;
   const accesos = (D.t.personas || []).filter(p => conAcceso(p)).sort((a, b) => nomPersona(a).localeCompare(nomPersona(b)));
-  const ROL = { superadmin: 'Súper Admin', admin: 'Admin', personalizado: 'Personalizado' };
+  const ROL = { superadmin: 'Súper Admin', admin: 'Admin', personalizado: 'Usuario' };
   el.innerHTML = `<div class="cabecera"><div><h1>Ajustes</h1><div class="sub">Se guardan en el servidor: valen para todos los puestos</div></div></div>
   <div class="charts" style="grid-template-columns:repeat(auto-fill,minmax(480px,1fr))">
     <div class="panel"><div class="ph"><h3>🏢 Empresa y hojas de entrega</h3></div><div class="pb"><div class="form" id="f-emp">

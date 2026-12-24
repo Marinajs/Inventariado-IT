@@ -31,7 +31,7 @@ async function accion(boton, f, ok) {
   finally { if (boton) boton.disabled = false; }
 }
 const tam = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
-const ROLES = { superadmin: 'Súper Admin', admin: 'Admin', personalizado: 'Personalizado', sin_acceso: 'Sin acceso' };
+const ROLES = { superadmin: 'Súper Admin', admin: 'Admin', personalizado: 'Usuario', sin_acceso: 'Sin acceso' };
 const chipRol = (r) => r ? `<span class="chip ${r === 'superadmin' ? 'sa' : r === 'admin' ? 'adm' : r === 'sin_acceso' ? 'off' : ''}">${ROLES[r] || esc(r)}</span>` : '<span class="chip off">Sin acceso</span>';
 const cab = (sub) => `<div class="logo"><img src="/admin/logo.png" alt=""><div><h1>Inventario</h1><div class="muted">${sub}</div></div></div>`;
 

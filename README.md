@@ -30,7 +30,7 @@ En la consola web del servidor (solo Súper Admin):
 
 - **Usuarios locales**: usuario y contraseña propios del inventario (Argon2). El primer Súper Admin se crea desde el propio servidor (`https://localhost:8443/admin`).
 - **Directorio Activo** (se activa también desde Ajustes en la app): detecta el dominio y sus controladores, uno o varios, LDAP / StartTLS / LDAPS, DN base, cuenta de servicio de solo lectura y dominio NetBIOS.
-  - **Grupos → rol**: se listan los grupos de seguridad del dominio; cada uno (por nombre o DN, también anidados) da un rol: Súper Admin, Admin o permisos personalizados. Quien no está en ningún grupo no entra.
+  - **Grupos → rol**: se listan los grupos de seguridad del dominio; cada uno (por nombre o DN, también anidados) da un rol: Súper Admin, Admin o Usuario (con las casillas que se elijan). Quien no está en ningún grupo no entra.
   - **Ajuste por usuario**: a una cuenta del AD se le pueden fijar los permisos a mano (en la consola o en la ficha del usuario, pestaña «Acceso y permisos»).
   - **Acceso con Windows (SSO)**: el cliente usa la sesión de Windows (Negotiate: Kerberos, o NTLM si se conecta por IP) y no pide contraseña. Requiere el servidor en el dominio.
   - **Sincronización**: cada X minutos crea y actualiza las fichas de usuario de una OU (o filtro LDAP) con nombre, correo, departamento, cargo y teléfono. Las cuentas deshabilitadas pasan a baja **sin tocar sus equipos** (queda en el histórico) y se reactivan si se vuelven a habilitar.
@@ -42,7 +42,9 @@ El acceso se da desde la ficha de usuario, pestaña **Acceso y permisos** (solo 
 
 - **Súper Admin**: todo.
 - **Admin**: crear y editar fichas de activos y usuarios, asignar, adjuntar, ver gráficas y exportar a Excel. Sin licencias, finanzas (tampoco ve precios ni proveedores en las fichas), préstamos, borrar, importar, histórico general ni ajustes.
-- **Personalizado**: cualquier combinación de las 14 casillas.
+- **Usuario**: empieza sin ningún permiso (solo consulta); se le pueden marcar las casillas que necesite.
+
+En Admin y en Usuario se pueden marcar o quitar casillas sin que cambie el rol.
 
 Los permisos se comprueban en el servidor en cada petición, no solo en la interfaz. Debe quedar siempre al menos un Súper Admin.
 

@@ -13,19 +13,22 @@ export function render(el, arg) {
   if (arg?.estado) { F.est = new Set([arg.estado]); F.cat.clear(); F.pre = false; }
   if (arg?.categoria) { F.cat = new Set([arg.categoria]); F.est.clear(); F.pre = false; }
   if (arg?.prestamo) { F.pre = true; F.cat.clear(); F.est.clear(); }
+  // desde la búsqueda de arriba: «Ver todos en Activos»
+  if (arg && 'q' in arg) { F.q = arg.q; F.cat.clear(); F.est.clear(); F.pre = false; delete arg.q; }
   const todos = D.t.activos || [];
   el.innerHTML = `<div class="cabecera"><div><h1>Activos</h1><div class="sub">${todos.length} equipos en el inventario</div></div>
     <div class="right row">
-      <input type="search" id="fa-q" placeholder="Filtrar por nombre, S/N, marca, ticket…" value="${esc(F.q)}" style="width:280px">
       <button class="btn ${F.vista === 'tabla' ? 'pri' : ''} ico" data-vista="tabla" title="Tabla">☰</button>
       <button class="btn ${F.vista === 'tarjetas' ? 'pri' : ''} ico" data-vista="tarjetas" title="Tarjetas con foto">▦</button>
+      ${puede('importar') || puede('exportar') ? '<button class="btn" id="fa-excel" title="Importar o exportar los activos en Excel">📊 Excel</button>' : ''}
       ${puede('activos_crear') ? '<button class="btn pri" id="nuevo">＋ Nuevo activo</button>' : ''}
     </div></div>
     <div class="chips" id="f-cat"></div><div class="chips" id="f-est"></div>
     <div id="sel-bar" class="row hidden" style="margin-bottom:10px;padding:8px 12px;background:var(--primary-2);border-radius:10px"></div>
     <div id="lista"></div>`;
   const pintar = () => pintarLista(el);
-  $('#fa-q', el).addEventListener('input', (e) => { F.q = e.target.value; pintar(); });
+  $('#fa-excel', el)?.addEventListener('click', () => modal({ titulo: '📊 Activos en Excel', ancho: 460, cuerpo: '<p style="margin-top:0">Importa una lista de equipos para darlos de alta de una vez (los que ya existen, por código o nº de serie, se actualizan), o saca los activos a un Excel.</p>', botones: [{ t: 'Cancelar' }, ...(puede('exportar') ? [{ t: '⬇️ Exportar activos', fn: () => acc.ir('datos', { sub: 'exportar', ver: 'activos' }) }] : []), ...(puede('importar') ? [{ t: '⬆️ Importar activos', cls: 'pri', fn: () => acc.ir('datos', { sub: 'importar', ver: 'activos' }) }] : [])] }));
+  on(el, '[data-fq]', 'click', () => { F.q = ''; pintar(); });
   on(el, '[data-vista]', 'click', (e, b) => { F.vista = b.dataset.vista; localStorage.vistaActivos = F.vista; acc.repintar(); });
   $('#nuevo', el)?.addEventListener('click', () => formActivo());
   on(el, '[data-fcat]', 'click', (e, c) => { if (c.dataset.fcat === 'todas') F.cat.clear(); else toggle(F.cat, +c.dataset.fcat, e.ctrlKey); pintar(); });
@@ -64,7 +67,7 @@ function pintarLista(el) {
     (D.t.categorias || []).filter(c => porCat.get(c.id)).map(c => { const on = F.cat.has(c.id); return `<span class="chip ${on ? 'on' : ''}" data-fcat="${c.id}" style="${on ? `background:${c.color}` : `border-color:${c.color}66`}">${c.icono || ''} ${esc(c.nombre)} <span class="n">${porCat.get(c.id)}</span></span>`; }).join('') +
     (porCat.get(0) ? `<span class="chip ${F.cat.has(0) ? 'on' : ''}" data-fcat="0" style="${F.cat.has(0) ? 'background:#8b92a3' : ''}">📦 Sin categoría <span class="n">${porCat.get(0)}</span></span>` : '');
   const nPre = todos.filter(a => a.prestamo).length;
-  $('#f-est', el).innerHTML = ESTADOS.filter(e => porEst.get(e.n)).map(e => { const on = F.est.has(e.n); return `<span class="chip ${on ? 'on' : ''}" data-fest="${e.n}" style="${on ? `background:${e.c}` : ''}"><span class="dot" style="background:${on ? '#fff' : e.c}"></span>${e.n} <span class="n">${porEst.get(e.n)}</span></span>`; }).join('') +
+  $('#f-est', el).innerHTML = (F.q ? `<span class="chip on" data-fq title="Quitar la búsqueda" style="background:var(--primary)">🔎 «${esc(F.q)}» ✕</span>` : '') + ESTADOS.filter(e => porEst.get(e.n)).map(e => { const on = F.est.has(e.n); return `<span class="chip ${on ? 'on' : ''}" data-fest="${e.n}" style="${on ? `background:${e.c}` : ''}"><span class="dot" style="background:${on ? '#fff' : e.c}"></span>${e.n} <span class="n">${porEst.get(e.n)}</span></span>`; }).join('') +
     (nPre || F.pre ? `<span class="chip ${F.pre ? 'on' : ''}" data-fpre title="Equipos marcados para préstamo" style="${F.pre ? 'background:#6a4ce2' : 'border-color:#6a4ce266'}">🔁 De préstamo <span class="n">${nPre}</span></span>` : '') +
     (F.est.size || F.cat.size || F.q || F.pre ? '<a class="small" id="limpiar" style="align-self:center;margin-left:6px">Quitar filtros</a>' : '') +
     '<span class="small muted" style="align-self:center;margin-left:auto">Ctrl+clic para combinar filtros</span>';

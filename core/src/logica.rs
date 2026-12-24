@@ -531,7 +531,7 @@ pub fn guardar_acceso(st: &Estado, op: &Operador, a: &Value) -> R<Value> {
             "superadmin" => "Súper Admin",
             "admin" => "Admin",
             "sin_acceso" => "sin acceso",
-            _ => "Personalizado",
+            _ => "Usuario",
         };
         if es_ad {
             if manual {

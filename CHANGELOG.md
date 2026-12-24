@@ -3,6 +3,15 @@
 Numeración `MAYOR.MENOR.PARCHE`: parche para arreglos, menor para funciones nuevas, mayor para cambios incompatibles.
 El apartado de cada versión es lo que verán los usuarios en «Ayuda → Acerca de».
 
+## 2.4.0 (2026-12-24)
+
+- Activos y Fichas de usuario ya no tienen buscador propio: se usa el de arriba (`Ctrl+K`). Con varios resultados, «Ver todo lo que coincide» abre la lista filtrada.
+- Botón «📊 Excel» también en Activos, para importar o exportar equipos.
+- La pestaña Tarjetas SIM pasa a estar justo debajo de Fichas de usuario.
+- El PIN es obligatorio al dar de alta una línea SIM.
+- Campos extra: sale una sola fila vacía; «＋ Añadir campo» añade más.
+- Acceso y permisos: «Personalizado» pasa a ser «Usuario», que empieza sin ningún permiso. En Admin y en Usuario se pueden marcar o quitar casillas sin que cambie el rol.
+
 ## 2.3.0 (2026-12-23)
 
 - Tipos de activo: casilla «Admite tarjeta SIM». Móvil y Tablet vienen marcados; solo sus equipos pueden llevar línea.

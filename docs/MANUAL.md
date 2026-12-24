@@ -34,12 +34,12 @@ Los dos instaladores están en la [última versión publicada](https://github.co
 | Ajustes | Empresa, correo, tipos de activo, desplegables, tarjetas SIM, accesos, Directorio Activo y servidor |
 | Ayuda | Versiones instaladas, actualizaciones y este manual |
 
-Cada persona ve solo las pestañas para las que tiene permiso. `Ctrl+K` busca en equipos, personas y números de teléfono desde cualquier sitio. Si una pantalla tiene muchos datos, se desplaza con la rueda del ratón.
+Cada persona ve solo las pestañas para las que tiene permiso. El buscador de arriba (`Ctrl+K`) busca en equipos, personas y números de teléfono desde cualquier sitio. Con varios resultados, «Ver todo lo que coincide» abre Activos o Fichas de usuario con la lista filtrada; la etiqueta 🔎 con la búsqueda la quita. Si una pantalla tiene muchos datos, se desplaza con la rueda del ratón.
 
 ### Tarjetas SIM
 
 - Cada línea va **en un equipo** (móvil, tablet, router…) y el usuario sale de ese equipo: si el equipo se reasigna, la línea pasa con él. Una línea sin equipo se puede asignar directamente a un usuario.
-- El PIN, el PUK y el código de desbloqueo se guardan cifrados. En la lista salen ocultos: 👁 los muestra y 📋 los copia.
+- El PIN es obligatorio al dar de alta una línea. El PIN, el PUK y el código de desbloqueo se guardan cifrados. En la lista salen ocultos: 👁 los muestra y 📋 los copia.
 - El contrato de la línea se adjunta al crearla o después, en la pestaña «Contrato y documentos» de su ficha.
 - Arriba se ven las **tarjetas libres** (las que nos han dado menos las líneas dadas de alta) y el contacto del proveedor. Los dos se cambian solo en **Ajustes → Tarjetas SIM**; el proveedor se elige de los de Gestión financiera → Proveedores. Cuando quedan dos o menos, sale un aviso en Inicio.
 - La ficha del equipo y la ficha del usuario muestran sus líneas; al borrar un equipo, su línea queda a nombre del usuario que lo tenía.
@@ -61,7 +61,7 @@ En Ajustes → Tipos de activo, al crear o editar un tipo, pulsa el icono: se ab
 
 ### Importar y exportar en Excel
 
-En **Datos → Importar desde Excel** se cargan **activos**, **usuarios** (fichas de usuario) y **líneas SIM**; «Descargar plantilla» da un Excel con las columnas de cada uno. Desde Fichas de usuario, el botón «📊 Excel» lleva directo. Si una fila ya existe (mismo usuario o correo; mismo código o nº de serie; mismo número de línea) se elige qué hacer: **actualizar** sus datos (las celdas vacías no borran nada), saltarla o crear otra. Los departamentos, cargos y ubicaciones nuevos se pueden añadir a la vez a los desplegables. En **Datos → Exportar a Excel** se saca cualquiera de las listas.
+En **Datos → Importar desde Excel** se cargan **activos**, **usuarios** (fichas de usuario) y **líneas SIM**; «Descargar plantilla» da un Excel con las columnas de cada uno. Desde Activos y desde Fichas de usuario, el botón «📊 Excel» lleva directo. Si una fila ya existe (mismo usuario o correo; mismo código o nº de serie; mismo número de línea) se elige qué hacer: **actualizar** sus datos (las celdas vacías no borran nada), saltarla o crear otra. Los departamentos, cargos y ubicaciones nuevos se pueden añadir a la vez a los desplegables. En **Datos → Exportar a Excel** se saca cualquiera de las listas.
 
 ## 3. Usuarios y permisos
 
@@ -70,7 +70,7 @@ Hay dos formas de dar acceso, y se pueden usar a la vez:
 - **A mano (usuario local).** En la consola, «Usuarios y permisos» → «＋ Usuario local», o en la app desde la ficha de la persona, pestaña «Acceso y permisos». Funciona aunque el dominio no esté disponible: conserva siempre al menos un Súper Admin local.
 - **Con el Directorio Activo.** El rol sale de los grupos de seguridad de cada cuenta.
 
-Roles: **Súper Admin** (todo, incluidas la consola y las actualizaciones), **Admin** (crear y editar fichas, asignar, adjuntar, gráficas y exportar) y **Personalizado** (las casillas que elijas).
+Roles: **Súper Admin** (todo, incluidas la consola y las actualizaciones), **Admin** (crear y editar fichas, asignar, adjuntar, gráficas y exportar) y **Usuario** (sin permisos: solo consulta). En Admin y en Usuario puedes marcar o quitar casillas y el rol se mantiene.
 
 Permisos nuevos de la versión 2.2.0, que **no** van incluidos en el rol Admin y hay que dar aparte (en «Acceso y permisos» o a un grupo del Directorio Activo): **Tarjetas SIM** (ver y editar las líneas, con sus códigos), **Desplegables: añadir y cambiar** y **Desplegables: quitar**. Quien tiene solo los de desplegables ve en Ajustes únicamente ese apartado.
 
@@ -94,7 +94,7 @@ Permisos nuevos de la versión 2.2.0, que **no** van incluidos en el rol Admin y
 En la consola (`https://servidor:8443/admin`), **Directorio Activo → Detectar grupos de seguridad**:
 
 1. Filtra la lista y pulsa **Dar permisos** en el grupo.
-2. Elige su rol más abajo; con «Personalizado» aparecen las casillas.
+2. Elige su rol más abajo; con «Usuario» aparecen las casillas para elegir qué puede hacer.
 3. Pulsa **Guardar**.
 
 Cuentan los grupos anidados y el grupo principal. Quien no esté en ningún grupo con permisos no puede entrar. Si alguien está en varios, se suman. Los cambios de grupo se aplican en el siguiente inicio de sesión. Para comprobar a una persona, escribe su usuario en «Probar»: enseña sus grupos y el rol que tendría.

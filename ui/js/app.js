@@ -16,8 +16,8 @@ const NAVS = [
   { k: 'inicio', l: 'Inicio', i: '🏠', c: '#2f5bd3' },
   { k: 'activos', l: 'Activos', i: '💻', c: '#257de0' },
   { k: 'personas', l: 'Fichas de usuario', i: '👥', c: '#00a888' },
-  { k: 'prestamos', l: 'Préstamos', i: '🔁', c: '#6a4ce2', ok: () => puede('prestamos') },
   { k: 'sims', l: 'Tarjetas SIM', i: '📶', c: '#0ea5e9', ok: () => puede('sims') },
+  { k: 'prestamos', l: 'Préstamos', i: '🔁', c: '#6a4ce2', ok: () => puede('prestamos') },
   { k: 'finanzas', l: 'Gestión financiera', i: '💶', c: '#d28e05', ok: () => puede('finanzas') || puede('licencias') },
   { k: 'datos', l: 'Datos', i: '📊', c: '#f47230', ok: () => puede('datos') || puede('exportar') || puede('importar') },
   { k: 'historico', l: 'Histórico', i: '🕘', c: '#e24d8b', ok: () => puede('historico') },
@@ -170,7 +170,7 @@ async function entrar() {
   $('#pantalla').innerHTML = '';
   $('#app').classList.remove('hidden');
   $('#op-nombre').textContent = D.op.nombre;
-  $('#op-rol').textContent = { superadmin: 'Súper Admin', admin: 'Admin' }[D.op.rol] || 'Permisos personalizados';
+  $('#op-rol').textContent = { superadmin: 'Súper Admin', admin: 'Admin' }[D.op.rol] || 'Usuario';
   $('#empresa-side').textContent = D.cfg.empresa_nombre || '';
   ir(localStorage.vista && VISTAS[localStorage.vista] ? localStorage.vista : 'inicio');
 }
@@ -265,6 +265,10 @@ function buscar() {
     ...as.map(a => `<div class="res" data-a="${a.id}">${miniatura(a)}<div class="grow"><div><b>${esc(a.nombre)}</b> <span class="muted small">${esc(a.codigo || '')}</span></div><div class="small muted">${a.serial ? 'S/N ' + esc(a.serial) : ''} ${a.persona_id ? '· ' + esc(nomPersona(D.ix.personas.get(a.persona_id))) : ''}</div></div>${badgeEstado(a.estado)}</div>`),
     ...ps.map(p => `<div class="res" data-p="${p.id}">${avatar(p)}<div class="grow"><b>${esc(nomPersona(p))}</b><div class="small muted">${esc(p.usuario || '')} ${p.departamento ? '· ' + esc(p.departamento) : ''}</div></div>${p.activo ? '' : '<span class="tag">Baja</span>'}</div>`),
   ];
+  // con varios resultados, la lista completa se ve filtrada en su pestaña
+  const verEn = (k, l, i) => `<div class="res" data-ver="${k}" data-q="${esc(q.value.trim())}"><span class="thumb">${i}</span><div class="grow"><b>Ver todo lo que coincide en ${l}</b><div class="small muted">La lista se filtra con «${esc(q.value.trim())}»</div></div></div>`;
+  if (as.length > 1) items.push(verEn('activos', 'Activos', '💻'));
+  if (ps.length > 1) items.push(verEn('personas', 'Fichas de usuario', '👥'));
   res.innerHTML = items.length ? items.join('') : '<div class="muted" style="padding:10px">Sin resultados</div>';
   sel = 0; marcar();
   res.classList.remove('hidden');
@@ -273,6 +277,7 @@ function marcar() { $$('.res', res).forEach((r, i) => r.classList.toggle('sel', 
 function elegir(r) {
   if (!r) return;
   res.classList.add('hidden'); q.value = '';
+  if (r.dataset.ver) { acc.ir(r.dataset.ver, { q: r.dataset.q }); return; }
   if (r.dataset.a) acc.abrirActivo(+r.dataset.a); else if (r.dataset.s) acc.abrirSim(+r.dataset.s); else acc.abrirPersona(+r.dataset.p);
 }
 q.addEventListener('input', buscar);

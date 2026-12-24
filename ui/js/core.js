@@ -286,7 +286,7 @@ export function leerForm(root, defs = []) {
 
 export function extrasHTML(json) {
   const v = extras(json);
-  while (v.length < 2) v.push({ l: '', v: '' });
+  if (!v.length) v.push({ l: '', v: '' });
   return `<div class="extras">${v.map(filaExtra).join('')}</div><button type="button" class="btn sm" data-add-extra style="margin-top:6px">＋ Añadir campo</button>`;
 }
 const filaExtra = (x) => `<div class="extra"><input type="text" class="xl" placeholder="Nombre del campo (p. ej. Nº de teléfono)" value="${esc(x.l)}"><input type="text" class="xv" placeholder="Valor" value="${esc(x.v)}"><button type="button" class="btn ico sm" data-del-extra title="Quitar">✕</button></div>`;

@@ -145,7 +145,7 @@ export function formSim(id = null, plantilla = null) {
     { t: 'html', c: 'c2', html: `<label class="f"><span>Equipo en el que va</span><select name="activo_id" data-num id="fs-a">${opcionesEquipos(s.activo_id)}</select></label><div class="small muted" style="margin-top:4px">Salen los equipos cuyo tipo admite SIM (Ajustes → Tipos de activo).</div>` },
     { t: 'html', c: 'c2', html: `<label class="f"><span>Usuario</span><select name="persona_id" data-num id="fs-p">${opcionesPersonas(s.persona_id, { vacia: '— Nadie —' })}</select></label><div class="small muted" id="fs-pi" style="margin-top:4px"></div>` },
     { t: 'grupo', l: 'Códigos <span style="text-transform:none;font-weight:400;letter-spacing:0">— se guardan cifrados y solo los ve quien tiene el permiso de Tarjetas SIM</span>' },
-    { n: 'pin', l: 'PIN' }, { n: 'puk', l: 'PUK' }, { n: 'desbloqueo', l: 'Código de desbloqueo', c: 'c2', ph: 'Si tiene' },
+    { n: 'pin', l: 'PIN', req: !id || !!s.pin }, { n: 'puk', l: 'PUK' }, { n: 'desbloqueo', l: 'Código de desbloqueo', c: 'c2', ph: 'Si tiene' },
     { t: 'grupo', l: 'Más datos' },
     { n: 'fecha_alta', l: 'Fecha de alta', t: 'date' },
     ...(!id ? [{ t: 'html', c: 'c3', html: `<label class="f"><span>Contrato de la línea (opcional)</span><input type="file" id="fs-contrato"></label>` }] : [{ t: 'html', c: 'c3', html: '<div class="small muted" style="padding-top:22px">El contrato se adjunta en la ficha, pestaña «Contrato y documentos».</div>' }]),

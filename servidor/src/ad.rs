@@ -242,7 +242,7 @@ pub async fn buscar_usuario(cfg: &Config, l: &mut Ldap, usuario: &str) -> R<Opti
     Ok(Some(u))
 }
 
-/// Rol que corresponde por los grupos del AD: Súper Admin > Admin > Personalizado (suma de permisos).
+/// Rol que corresponde por los grupos del AD: Súper Admin > Admin > Usuario («personalizado»); los permisos se suman.
 pub fn rol_por_grupos(cfg: &Config, grupos: &[String]) -> Option<(String, Vec<String>)> {
     let tiene = |g: &str| {
         let g = g.trim();
@@ -254,9 +254,9 @@ pub fn rol_por_grupos(cfg: &Config, grupos: &[String]) -> Option<(String, Vec<St
         return Some(("superadmin".into(), vec![]));
     }
     let mut permisos: Vec<String> = vec![];
-    let mut solo_admin = true;
+    let hay_admin = mapeados.iter().any(|m| m.rol == "admin");
     for m in &mapeados {
-        let ps: Vec<String> = if m.rol == "admin" { PERMISOS_ADMIN.iter().map(|s| s.to_string()).collect() } else { solo_admin = false; m.permisos.clone() };
+        let ps: Vec<String> = if m.rol == "admin" { PERMISOS_ADMIN.iter().map(|s| s.to_string()).collect() } else { m.permisos.clone() };
         for p in ps {
             if !permisos.contains(&p) {
                 permisos.push(p);
@@ -266,7 +266,7 @@ pub fn rol_por_grupos(cfg: &Config, grupos: &[String]) -> Option<(String, Vec<St
     if mapeados.is_empty() {
         return None;
     }
-    let rol = if solo_admin { "admin" } else { "personalizado" };
+    let rol = if hay_admin { "admin" } else { "personalizado" };
     Some((rol.into(), permisos))
 }
 
@@ -659,6 +659,12 @@ mod pruebas {
         let c = cfg(&[("A", "personalizado", &["datos"]), ("B", "personalizado", &["datos", "prestamos"])]);
         assert_eq!(rol_por_grupos(&c, &g(&["a", "b"])).unwrap().1, ["datos", "prestamos"]);
         assert!(rol_por_grupos(&c, &g(&["C"])).is_none());
+        assert_eq!(rol_por_grupos(&c, &g(&["a"])).unwrap().0, "personalizado");
+        // Admin + Usuario: sigue siendo Admin, con los permisos sumados
+        let c = cfg(&[("A", "admin", &[]), ("B", "personalizado", &["sims"])]);
+        let (rol, ps) = rol_por_grupos(&c, &g(&["a", "b"])).unwrap();
+        assert_eq!(rol, "admin");
+        assert!(ps.contains(&"sims".to_string()));
     }
 
     #[test]

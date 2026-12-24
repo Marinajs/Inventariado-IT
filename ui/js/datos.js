@@ -3,11 +3,12 @@ import { D, acc, inv, $, $$, esc, on, toast, puede, modal, fecha, euros, ESTADOS
 import { añadirALista } from './ajustes.js';
 
 let sub = null;
+let destPref = null; // al llegar desde Activos o Fichas de usuario, qué se importa
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
 export function render(el, arg) {
   // acceso directo desde otra pestaña: {sub: 'importar' | 'exportar', ver: conjunto que sale marcado}
-  if (arg?.sub) { sub = arg.sub; if (arg.ver) { EX.ver = arg.ver; EX.marcados = new Set([arg.ver]); } arg.sub = null; }
+  if (arg?.sub) { sub = arg.sub; if (arg.ver) { EX.ver = arg.ver; EX.marcados = new Set([arg.ver]); } destPref = arg.ver || null; arg.sub = null; }
   const subs = [...(puede('datos') ? [['graficas', '📊 Gráficas']] : []), ...(puede('exportar') ? [['exportar', '⬇️ Exportar a Excel']] : []), ...(puede('importar') ? [['importar', '⬆️ Importar desde Excel']] : [])];
   if (!subs.find(s => s[0] === sub)) sub = subs[0]?.[0];
   el.innerHTML = `<div class="cabecera"><div><h1>Datos</h1><div class="sub">Gráficas del inventario y Excel de entrada y salida</div></div></div>
@@ -126,7 +127,7 @@ function conjuntos() {
       ['nombre', 'Nombre'], ['apellidos', 'Apellidos'], ['usuario', 'Usuario'], ['email', 'Correo'], ['telefono', 'Teléfono'], ['departamento', 'Departamento'], ['cargo', 'Cargo'], ['ubicacion', 'Ubicación'],
       ['fecha_alta', 'Fecha de alta', p => fecha(p.fecha_alta)], ['fecha_baja', 'Fecha de baja', p => fecha(p.fecha_baja)], ['estado', 'Estado', p => p.activo ? 'Activo' : 'Baja'],
       ['n_eq', 'Nº de equipos', p => (D.t.activos || []).filter(a => a.persona_id === p.id).length], ['eqs', 'Equipos', p => (D.t.activos || []).filter(a => a.persona_id === p.id).map(a => `${a.nombre}${a.serial ? ' (' + a.serial + ')' : ''}`).join('; ')],
-      ['acceso', 'Acceso a la app', p => p.login ? ({ superadmin: 'Súper Admin', admin: 'Admin' }[p.rol] || 'Personalizado') : ''], ['notas', 'Notas'], ['extras', 'Campos extra', p => ext(p.extras)]] },
+      ['acceso', 'Acceso a la app', p => p.login ? ({ superadmin: 'Súper Admin', admin: 'Admin' }[p.rol] || 'Usuario') : ''], ['notas', 'Notas'], ['extras', 'Campos extra', p => ext(p.extras)]] },
   };
   if (D.t.sims) c.sims = { l: '📶 Tarjetas SIM', filas: () => D.t.sims, cols: [
     ['numero', 'Número móvil', s => telefono(s.numero)], ['icc', 'ICC'], ['equipo', 'Equipo', s => activo(s.activo_id)?.nombre], ['codigo', 'Código del equipo', s => activo(s.activo_id)?.codigo],
@@ -236,7 +237,8 @@ function pasoMapeo(el, hojas) {
   hojas = hojas.filter(h => h.cabeceras.length);
   if (!hojas.length) return toast('El Excel no tiene datos', 'error');
   const adivinar = (n) => /usuar|personal|emplead/i.test(n) ? 'personas' : /sim|l[ií]nea|tel[eé]fono|m[oó]vil/i.test(n) && puede('sims') ? 'sims' : 'activos';
-  let h = 0, dest = adivinar(hojas[0].nombre), dup = 'actualizar';
+  const g = adivinar(hojas[0].nombre);
+  let h = 0, dest = g === 'activos' && DESTINOS[destPref] ? destPref : g, dup = 'actualizar';
   const pintar = () => {
     const hoja = hojas[h], d = DESTINOS[dest], clave = dest === 'sims' ? 'numero' : 'nombre';
     const auto = (sin) => hoja.cabeceras.findIndex(x => sin.includes(norm(x).replace(/[^a-z0-9/ ]/g, '').trim()));
