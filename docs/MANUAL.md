@@ -48,6 +48,12 @@ Cada persona ve solo las pestañas para las que tiene permiso. El buscador de ar
 - La lista tiene la columna **Dpto.** (el departamento del usuario de la línea) y un filtro por departamento.
 - El botón **«📊 Excel»** de la pestaña saca todas las líneas a un Excel con su equipo, usuario, PIN, PUK y código de desbloqueo ya marcados (el archivo lleva los códigos sin cifrar: guárdalo en un sitio seguro), o importa una lista de líneas.
 
+### Documentos del proveedor
+
+La ficha del proveedor va por apartados que se abren y cierran pinchando en el título (se recuerda cómo los dejaste): **Dispositivos comprados**, **Documentos** (aquí se elige el tipo y se adjunta) y debajo un apartado por cada tipo de documento que tenga: primero **Facturas de compra** y luego los demás (Garantía, Contratos…) en el orden de Ajustes → Desplegables. Solo salen los apartados que tienen algo; si no hay nada, solo se ve Documentos.
+
+Cada documento tiene en su misma caja **«🔗 Equipos…»**, **💾** (guardar una copia) y **🗑** (quitar). Una garantía o un contrato se puede ligar a varios equipos: sale en la ficha de cada uno, con su tipo, y queda en el historial.
+
 ### Facturas de compra
 
 La factura se adjunta en el proveedor (**Gestión financiera → Proveedores →** su ficha → Documentos, con el tipo de facturas) y se liga a los equipos de esa compra. Así, si se compran 60 portátiles con una factura y luego 3 con otra, cada equipo lleva la suya:
@@ -71,9 +77,13 @@ Desde la ficha del usuario («✍️ Hoja de entrega», «Hoja de devolución»)
 
 Marca la casilla «Equipo de préstamo» en el activo (o selecciona varios en la lista y pulsa «🔁 De préstamo…»). Llevan la etiqueta **PRE**, tienen su filtro en Activos y son los únicos que aparecen al crear un préstamo; la casilla «Mostrar también los demás equipos Disponibles» permite prestar otro en un caso puntual.
 
+En el calendario cada préstamo sale como «Usuario · Equipo». Al crear un préstamo se ofrece firmar la **hoja de préstamo** (equipo, fechas, motivo, observaciones y condiciones, que se cambian en Ajustes → Empresa); también está en la ficha del préstamo. Las hojas firmadas se van guardando en **Préstamos**, en el apartado «Hojas de préstamo firmadas» arriba a la derecha, y en los documentos del usuario y del equipo. Los apartados de la derecha se pueden plegar.
+
+Avisos por correo: el **mismo día de la devolución** se manda un recordatorio, y si pasa el día sin devolverse, un aviso de préstamo vencido cada día. Van a IT (Ajustes → Correo) y, si está marcado «avisar también al usuario», a él. Si se amplía el plazo, vuelven a empezar.
+
 ### Desplegables
 
-En **Ajustes → Desplegables** se mantienen las listas: tipos de documento, ubicaciones y plantas, departamentos y cargos. Se pueden añadir, ordenar (▲▼), renombrar (✏️) y quitar (🗑). Al renombrar una opción, se cambia también en los equipos, fichas y documentos que la usan; al quitarla, los registros que la tenían la conservan. Ubicación, departamento y cargo se eligen de un desplegable. Si una ficha tiene un valor que no está en la lista (escrito antes a mano, del Directorio Activo o de un Excel) se conserva, y en el apartado de esa lista sale un aviso con el botón «Añadirlos».
+En **Ajustes → Desplegables** se mantienen las listas: tipos de documento, marcas, ubicaciones y plantas, departamentos y cargos. Se pueden añadir, ordenar (▲▼), renombrar (✏️) y quitar (🗑). Al renombrar una opción, se cambia también en los equipos, fichas y documentos que la usan; al quitarla, los registros que la tenían la conservan. Marca, ubicación, departamento y cargo se eligen de un desplegable; con «＋ Añadir otra…», al final del desplegable, se crea una nueva sin salir del formulario (con el permiso de desplegables). Si una ficha tiene un valor que no está en la lista (escrito antes a mano, del Directorio Activo o de un Excel) se conserva, y en el apartado de esa lista sale un aviso con el botón «Añadirlos».
 
 ### Iconos de los tipos de activo
 

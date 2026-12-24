@@ -55,6 +55,7 @@ CREATE INDEX IF NOT EXISTS sims_activo ON sims(activo_id);
 /// Listas de los desplegables que se editan en Ajustes.
 pub const LISTAS: &[(&str, &str)] = &[
     ("documento", "Tipos de documento"),
+    ("marca", "Marcas"),
     ("ubicacion", "Ubicaciones y plantas"),
     ("departamento", "Departamentos"),
     ("cargo", "Cargos"),
@@ -98,6 +99,8 @@ fn migrar(c: &Connection) -> R<()> {
         ("activos", "prestamo", "INTEGER DEFAULT 0"),
         ("categorias", "sim", "INTEGER DEFAULT 0"),
         ("activos", "factura_id", "INTEGER"), // adjunto (factura) del proveedor con el que se compró
+        ("prestamos", "aviso_dia", "TEXT"), // recordatorio del día de devolución ya enviado
+        ("adjuntos", "equipos", "TEXT"), // documentos del proveedor (garantía, contrato…) ligados a equipos: [ids]
     ];
     for (tabla, col, tipo) in NUEVAS {
         let cols: Vec<String> = c.prepare(&format!("PRAGMA table_info({tabla})"))?.query_map([], |r| r.get::<_, String>(1))?.collect::<Result<_, _>>()?;
@@ -106,7 +109,8 @@ fn migrar(c: &Connection) -> R<()> {
         }
     }
     c.execute_batch("CREATE INDEX IF NOT EXISTS personas_adsam ON personas(ad_sam COLLATE NOCASE); CREATE INDEX IF NOT EXISTS personas_adguid ON personas(ad_guid);")?;
-    iniciar_opciones(c)
+    iniciar_opciones(c)?;
+    iniciar_marcas(c)
 }
 
 /// La primera vez rellena los desplegables con lo de siempre y con lo que ya se había escrito a mano.
@@ -137,6 +141,31 @@ fn iniciar_opciones(c: &Connection) -> R<()> {
         }
     }
     tx.execute("INSERT OR REPLACE INTO config(clave,valor) VALUES('opciones_iniciadas','1')", [])?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// La primera vez (2.7.0) crea la lista de marcas con las que ya se habían escrito en los equipos.
+fn iniciar_marcas(c: &Connection) -> R<()> {
+    if !cfg(c, "marcas_iniciadas").is_empty() {
+        return Ok(());
+    }
+    let tx = c.unchecked_transaction()?;
+    let mut vistos: Vec<String> = tx.prepare("SELECT valor FROM opciones WHERE lista='marca'")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let vals: Vec<Option<String>> = tx.prepare("SELECT marca FROM activos")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let mut nuevas: Vec<String> = vec![];
+    for v in vals.into_iter().flatten() {
+        let v = v.trim().to_string();
+        if !v.is_empty() && !vistos.iter().any(|x| x.to_lowercase() == v.to_lowercase()) {
+            vistos.push(v.clone());
+            nuevas.push(v);
+        }
+    }
+    nuevas.sort_by_key(|v| v.to_lowercase());
+    for (i, v) in nuevas.iter().enumerate() {
+        tx.execute("INSERT INTO opciones(lista,valor,orden) VALUES('marca',?,?)", params![v, i as i64])?;
+    }
+    tx.execute("INSERT OR REPLACE INTO config(clave,valor) VALUES('marcas_iniciadas','1')", [])?;
     tx.commit()?;
     Ok(())
 }
@@ -185,6 +214,10 @@ pub fn abrir(dir: &Path) -> R<Connection> {
         (
             "condiciones_entrega",
             "El/la usuario/a recibe el material descrito en perfecto estado de funcionamiento y se compromete a hacer un uso adecuado del mismo, conforme a la política de uso de equipos de la empresa, y a devolverlo cuando le sea requerido o al finalizar su relación laboral.",
+        ),
+        (
+            "condiciones_prestamo",
+            "El equipo se presta de forma temporal y para uso profesional. El/la usuario/a se compromete a cuidarlo y a devolverlo en buen estado, con todos sus accesorios, en la fecha indicada. Cualquier incidencia, pérdida o daño se comunicará al departamento de IT.",
         ),
     ];
     for (k, v) in defs {
@@ -603,6 +636,7 @@ pub fn eliminar(c: &Connection, op: &Operador, sp: &Spec, id: i64) -> R<Vec<Stri
     let mut ent_adj = None;
     match sp.tabla {
         "activos" => {
+            c.execute("DELETE FROM adjuntos WHERE entidad='prestamo' AND entidad_id IN (SELECT id FROM prestamos WHERE activo_id=?)", [id])?;
             c.execute("DELETE FROM prestamos WHERE activo_id=?", [id])?;
             // las líneas que llevaba el equipo se quedan con su usuario
             c.execute("UPDATE sims SET persona_id=?, activo_id=NULL WHERE activo_id=?", params![f.get("persona_id").and_then(|v| v.as_i64()), id])?;
@@ -650,6 +684,7 @@ pub fn eliminar(c: &Connection, op: &Operador, sp: &Spec, id: i64) -> R<Vec<Stri
             if norm(f.get("estado")) == "activo" {
                 return fallo("El préstamo está en curso: márcalo como devuelto antes de borrarlo");
             }
+            ent_adj = Some("prestamo"); // su hoja sigue en la ficha del usuario y del equipo
         }
         _ => {}
     }
@@ -736,6 +771,7 @@ fn preparar_opcion(c: &Connection, d: &mut Fila, id: Option<i64>, viejo: Option<
 fn renombrar_opcion(c: &Connection, lista: &str, antes: &str, ahora: &str) -> R<()> {
     let sitios: &[(&str, &str)] = match lista {
         "documento" => &[("adjuntos", "tipo")],
+        "marca" => &[("activos", "marca")],
         "ubicacion" => &[("activos", "ubicacion"), ("personas", "ubicacion")],
         "departamento" => &[("personas", "departamento")],
         "cargo" => &[("personas", "cargo")],
@@ -896,6 +932,24 @@ mod pruebas {
         let c = abrir(&dir).unwrap();
         assert_eq!(c.query_row("SELECT sim FROM categorias WHERE nombre='Móvil'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
         drop(c);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn marcas_de_los_equipos() {
+        let (c, dir) = base();
+        alta(&c, "activos", json!({"nombre": "A", "marca": "Dell"})).unwrap();
+        alta(&c, "activos", json!({"nombre": "B", "marca": " dell "})).unwrap();
+        let a = alta(&c, "activos", json!({"nombre": "C", "marca": "HP"})).unwrap();
+        c.execute("DELETE FROM config WHERE clave='marcas_iniciadas'", []).unwrap();
+        iniciar_marcas(&c).unwrap();
+        iniciar_marcas(&c).unwrap(); // la segunda vez no repite
+        let ms: Vec<String> = c.prepare("SELECT valor FROM opciones WHERE lista='marca' ORDER BY orden").unwrap().query_map([], |r| r.get(0)).unwrap().map(|x| x.unwrap()).collect();
+        assert_eq!(ms, vec!["Dell", "HP"]);
+        // renombrar la marca en Ajustes la cambia en los equipos
+        let id: i64 = c.query_row("SELECT id FROM opciones WHERE lista='marca' AND valor='HP'", [], |r| r.get(0)).unwrap();
+        alta(&c, "opciones", json!({"id": id, "valor": "Hewlett-Packard"})).unwrap();
+        assert_eq!(texto(&c, "SELECT marca FROM activos WHERE id=?", a).as_deref(), Some("Hewlett-Packard"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

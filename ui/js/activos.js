@@ -6,7 +6,7 @@ import {
 } from './core.js';
 import { tabAdjuntos, tabHistorial, dialogoAsignar, dialogoEstado, pestañas, adjuntosDe } from './comunes.js';
 import { hojaEntrega } from './hoja.js';
-import { opcionesFacturas, enlaceFactura, abrirFactura, dialogoFactura } from './facturas.js';
+import { opcionesFacturas, enlaceFactura, abrirFactura, dialogoFactura, docsDeActivo } from './facturas.js';
 
 const F = { cat: new Set(), est: new Set(), pre: false, q: '', vista: localStorage.vistaActivos || 'tabla', orden: { k: 'codigo', dir: -1 }, sel: new Set() };
 
@@ -38,6 +38,7 @@ export function render(el, arg) {
   activarOrden(el, F.orden, pintar);
   on(el, '[data-id]', 'click', (e, r) => {
     if (e.target.closest('input[type=checkbox]')) return;
+    if (e.target.closest('[data-est]')) { if (puede('asignar')) dialogoEstado([+r.dataset.id]); else abrirActivo(+r.dataset.id); return; }
     abrirActivo(+r.dataset.id);
   });
   on(el, '[data-sel]', 'change', (e, c) => { c.checked ? F.sel.add(+c.dataset.sel) : F.sel.delete(+c.dataset.sel); barraSel(el); c.closest('tr')?.classList.toggle('sel', c.checked); });
@@ -88,7 +89,7 @@ function pintarLista(el) {
         <div class="foto">${a.foto ? `<img src="${fotoURL(a.foto)}" loading="lazy">` : c.icono || '📦'}</div>
         <div class="cb"><div class="row"><b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.nombre)}</b><span class="small muted">${esc(a.codigo || '')}</span></div>
         <div class="small muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}${a.serial ? ' · S/N ' + esc(a.serial) : ''}</div>
-        <div class="row wrap">${badgeEstado(a.estado)} ${tagCat(a.categoria_id)}${a.prestamo ? ' <span class="tag" title="Equipo de préstamo">🔁 PRE</span>' : ''}</div>
+        <div class="row wrap"><span data-est class="est-clic">${badgeEstado(a.estado)}</span> ${tagCat(a.categoria_id)}${a.prestamo ? ' <span class="tag" title="Equipo de préstamo">🔁 PRE</span>' : ''}</div>
         ${p ? `<div class="row small">${avatar(p)} ${esc(nomPersona(p))}</div>` : ''}</div></div>`;
     }).join('')}</div>`;
   } else {
@@ -98,7 +99,7 @@ function pintarLista(el) {
         const p = persona(a.persona_id);
         return `<tr data-id="${a.id}" class="${F.sel.has(a.id) ? 'sel' : ''}"><td><input type="checkbox" data-sel="${a.id}" ${F.sel.has(a.id) ? 'checked' : ''}></td><td>${miniatura(a)}</td>
         <td class="mono">${esc(a.codigo || '')}</td><td><b>${esc(a.nombre)}</b><div class="small muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}</div></td>
-        <td>${tagCat(a.categoria_id)}</td><td class="mono">${esc(a.serial || '')}</td><td><div class="row" style="gap:4px">${badgeEstado(a.estado)}${a.prestamo ? '<span class="tag" title="Equipo de préstamo">🔁 PRE</span>' : ''}</div></td>
+        <td>${tagCat(a.categoria_id)}</td><td class="mono">${esc(a.serial || '')}</td><td><div class="row" style="gap:4px"><span data-est class="est-clic" title="${puede('asignar') ? 'Cambiar el estado' : ''}">${badgeEstado(a.estado)}</span>${a.prestamo ? '<span class="tag" title="Equipo de préstamo">🔁 PRE</span>' : ''}</div></td>
         <td>${p ? `<div class="row">${avatar(p)}<span>${esc(nomPersona(p))}</span></div>` : '<span class="muted">—</span>'}</td>
         <td>${ticketHTML(a.ticket)}</td><td class="small muted">${fecha(a.fecha_alta)}</td></tr>`;
       }).join('')}</tbody></table></div><div class="small muted" style="margin-top:8px">${vs.length} de ${todos.length}</div>`;
@@ -162,7 +163,7 @@ export function abrirActivo(id, tabInicial) {
     const datos = [
       ['Código', a.codigo && `<span class="mono">${esc(a.codigo)}</span>`], ['Categoría', a.categoria_id && tagCat(a.categoria_id)], ['Marca', esc(a.marca)], ['Modelo', esc(a.modelo)],
       ['Nº de serie', a.serial && `<span class="mono">${esc(a.serial)}</span>`], ['Ubicación', esc(a.ubicacion)], ['Fecha de alta', fecha(a.fecha_alta)], ['Ticket Freshdesk', ticketHTML(a.ticket)],
-      ['Proveedor', pr && `<a data-prov="${pr.id}">${esc(pr.nombre)}</a>`], ['Factura', enlaceFactura(a)], ['Fecha de compra', fecha(a.fecha_compra)], ['Precio', euros(a.precio)], ['Garantía hasta', garantia],
+      ['Proveedor', pr && `<a data-prov="${pr.id}">${esc(pr.nombre)}</a>`], ['Factura', enlaceFactura(a)], ...docsDeActivo(a.id).map(d => [esc(d.tipo || 'Documento'), `<a data-factura="${d.id}" title="Abrir el documento">📄 ${esc(d.nombre)}</a>`]), ['Fecha de compra', fecha(a.fecha_compra)], ['Precio', euros(a.precio)], ['Garantía hasta', garantia],
       ...extras(a.extras).filter(x => x.v).map(x => [esc(x.l || 'Dato'), esc(x.v)]),
     ].filter(d => d[1]);
     const prestamos = (D.t.prestamos || []).filter(x => x.activo_id === id);
@@ -227,11 +228,10 @@ acc.abrirActivo = abrirActivo;
 export function formActivo(id = null, plantilla = null, alGuardar = null) {
   const a = id ? D.ix.activos.get(id) : (plantilla || { estado: 'Disponible', fecha_alta: D.hoy });
   const fin = puede('finanzas');
-  const marcas = [...new Set((D.t.activos || []).map(x => x.marca).filter(Boolean))].sort();
   const defs = [
     { t: 'grupo', l: 'Identificación' },
     { n: 'nombre', l: 'Nombre del dispositivo', req: true, c: 'c2', ph: 'Ej.: Portátil Dell Latitude 5440' }, { n: 'categoria_id', l: 'Tipo', t: 'categoria' }, { n: 'codigo', l: 'Código interno', ph: 'Automático' },
-    { n: 'marca', l: 'Marca', dl: marcas }, { n: 'modelo', l: 'Modelo' }, { n: 'serial', l: 'Nº de serie (S/N)', c: 'c2' },
+    { n: 'marca', l: 'Marca', t: 'lista', lista: 'marca', vacia: '— Sin marca —' }, { n: 'modelo', l: 'Modelo' }, { n: 'serial', l: 'Nº de serie (S/N)', c: 'c2' },
     { t: 'grupo', l: 'Estado y asignación' },
     { n: 'estado', l: 'Estado', t: 'select', op: ESTADOS.map(e => e.n) },
     ...(puede('asignar') ? [{ n: 'persona_id', l: 'Asignado a', t: 'persona' }] : []),

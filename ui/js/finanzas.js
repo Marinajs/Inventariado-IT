@@ -1,7 +1,7 @@
 // Pestaña Gestión financiera: resumen, proveedores, licencias, presupuestos y gastos.
-import { D, acc, FICHAS, inv, $, esc, on, toast, puede, modal, confirmar, form, leerForm, fecha, euros, proveedor, activo, cat, tagCat, badgeEstado, miniatura, colorDe, norm, ordenar, th, activarOrden, PALETA, opciones } from './core.js';
+import { D, acc, FICHAS, inv, $, esc, on, toast, puede, modal, confirmar, form, leerForm, fecha, euros, proveedor, activo, cat, tagCat, badgeEstado, miniatura, colorDe, norm, ordenar, th, activarOrden, PALETA, opciones, plegable, leerArchivo, dialogo } from './core.js';
 import { tabAdjuntos, adjuntosDe } from './comunes.js';
-import { esFactura, equiposDeFactura, factura, abrirFactura, dialogoEquiposFactura } from './facturas.js';
+import { esFactura, factura, abrirFactura, equiposDeDoc, dialogoEquiposDoc } from './facturas.js';
 
 let sub = 'resumen';
 let anio = null;
@@ -99,28 +99,61 @@ export function abrirProveedor(id) {
     const cs = comprasDe(id).sort((x, y) => (y.fecha_compra || '').localeCompare(x.fecha_compra || ''));
     const gs = (D.t.gastos || []).filter(g => g.proveedor_id === id);
     const ls = (D.t.licencias || []).filter(l => l.proveedor_id === id);
-    const facs = adjuntosDe('proveedor', id).filter(esFactura);
+    const docs = adjuntosDe('proveedor', id);
     const tot = cs.reduce((s, x) => s + (+x.precio || 0), 0), totG = gs.reduce((s, g) => s + (+g.importe || 0), 0);
     const datos = [['CIF', esc(p.cif)], ['Contacto', esc(p.contacto)], ['Correo', p.email && `<a data-url="mailto:${esc(p.email)}">${esc(p.email)}</a>`], ['Teléfono', esc(p.telefono)], ['Web', p.web && `<a data-url="${esc(p.web)}">${esc(p.web)} ↗</a>`]].filter(d => d[1]);
+    const n = (k, s, pl) => `<span class="small muted">${k} ${k === 1 ? s : pl}</span>`;
+    // documentos agrupados por tipo: primero las facturas de compra, luego en el orden de Ajustes → Desplegables
+    const tipos = opciones('documento');
+    const grupos = new Map();
+    for (const d of docs) { const k = esFactura(d) ? '__factura' : (d.tipo || 'Otros'); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(d); }
+    const orden = [...grupos.keys()].sort((a, b) => (a === '__factura' ? -1 : b === '__factura' ? 1 : 0) || ((tipos.indexOf(a) + 1 || 999) - (tipos.indexOf(b) + 1 || 999)) || a.localeCompare(b));
+    const tam = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+    const filaDoc = (d) => {
+      const ext = (d.nombre || '').split('.').pop().toLowerCase(), k = equiposDeDoc(d).length;
+      return `<div class="item click" data-factura="${d.id}" title="Abrir el documento"><span style="font-size:22px">${esFactura(d) ? '🧾' : ext === 'pdf' ? '📕' : '📄'}</span><div class="grow"><b>${esc(d.nombre)}</b><div class="small muted">${esc(d.tipo || '')} · ${fecha((d.fecha || '').slice(0, 10))} · ${k ? `${k} equipo${k === 1 ? '' : 's'}` : 'sin equipos ligados'} · ${tam(d.tamano || 0)}</div></div>
+        <div class="row caja-btn">${puede('activos_crear') ? `<button class="btn sm" data-ligar="${d.id}" title="Marcar los equipos de este documento">🔗 Equipos…</button>` : ''}<button class="btn sm" data-dguardar="${d.id}" title="Guardar una copia">💾</button>${puede('adjuntar') ? `<button class="btn sm peligro" data-dquitar="${d.id}" title="Quitar">🗑</button>` : ''}</div></div>`;
+    };
+    const secciones = orden.map(k => plegable(`prov-${k}`, `<h3>${k === '__factura' ? 'Facturas de compra' : esc(k)}</h3>`, `<div class="lista">${grupos.get(k).map(filaDoc).join('')}</div>`, { extra: n(grupos.get(k).length, 'documento', 'documentos') })).join('');
+    const propuesto = tipos.find(t => /factura/i.test(t)) || tipos[0] || 'Otro';
     m.body.innerHTML = `<div class="row" style="margin-bottom:12px"><span class="avatar lg" style="background:${colorDe(p.nombre)};width:64px;height:64px;font-size:24px">${esc(p.nombre[0].toUpperCase())}</span><div class="grow"><h2>${esc(p.nombre)}</h2><div class="muted">${cs.length} equipos · ${euros(tot + totG)} en total</div></div>
       <button class="btn sm" data-x="editar">✏️ Editar</button><button class="btn sm peligro" data-x="borrar">🗑 Eliminar</button></div>
       <div class="datos" style="margin-bottom:14px">${datos.map(d => `<div class="dato"><div class="k">${d[0]}</div><div class="v">${d[1]}</div></div>`).join('')}${p.notas ? `<div class="dato ancho"><div class="k">Notas</div><div class="v">${esc(p.notas)}</div></div>` : ''}</div>
-      <h3 style="margin-bottom:8px">Dispositivos comprados</h3>
-      ${cs.length ? `<div class="tabla-wrap"><table class="t"><thead><tr><th class="sin"></th><th class="sin">Fecha de compra</th><th class="sin">Equipo</th><th class="sin">Tipo</th><th class="sin">S/N</th><th class="sin">Estado</th><th class="sin">Factura</th><th class="sin num">Precio</th></tr></thead><tbody>
+      <div class="secciones">
+      ${cs.length ? plegable('prov-equipos', '<h3>Dispositivos comprados</h3>', `<div class="tabla-wrap"><table class="t"><thead><tr><th class="sin"></th><th class="sin">Fecha de compra</th><th class="sin">Equipo</th><th class="sin">Tipo</th><th class="sin">S/N</th><th class="sin">Estado</th><th class="sin">Factura</th><th class="sin num">Precio</th></tr></thead><tbody>
         ${cs.map(x => `<tr data-act="${x.id}"><td>${miniatura(x)}</td><td>${fecha(x.fecha_compra) || '<span class="muted">—</span>'}</td><td><b>${esc(x.nombre)}</b></td><td>${tagCat(x.categoria_id)}</td><td class="mono">${esc(x.serial || '')}</td><td>${badgeEstado(x.estado)}</td><td class="small">${factura(x.factura_id) ? `<a data-factura="${x.factura_id}" title="Abrir la factura">🧾 ${esc(factura(x.factura_id).nombre)}</a>` : '<span class="muted">—</span>'}</td><td class="num">${euros(x.precio)}</td></tr>`).join('')}
-        <tr><td colspan="7" style="text-align:right"><b>Total</b></td><td class="num"><b>${euros(tot)}</b></td></tr></tbody></table></div>` : '<div class="muted">Ningún activo tiene este proveedor.</div>'}
-      ${gs.length ? `<h3 style="margin:16px 0 8px">Otros costes</h3><div class="lista">${gs.map(g => `<div class="item">🧾<div class="grow"><b>${esc(g.concepto)}</b><div class="small muted">${fecha(g.fecha)} · ${esc(g.partida || '')}</div></div><b>${euros(g.importe)}</b></div>`).join('')}</div>` : ''}
-      ${ls.length && puede('licencias') ? `<h3 style="margin:16px 0 8px">Licencias</h3><div class="lista">${ls.map(l => `<div class="item">🔐<div class="grow"><b>${esc(l.nombre)}</b></div><b>${euros(l.coste)}${PERIODO[l.periodo] || ''}</b></div>`).join('')}</div>` : ''}
-      <h3 style="margin:16px 0 8px">Facturas de compra</h3>
-      ${facs.length ? `<div class="lista">${facs.map(f => { const n = equiposDeFactura(f.id).length; return `<div class="item click" data-factura="${f.id}" title="Abrir la factura"><span style="font-size:22px">🧾</span><div class="grow"><b>${esc(f.nombre)}</b><div class="small muted">${fecha((f.fecha || '').slice(0, 10))} · ${n ? `${n} equipo${n === 1 ? '' : 's'}` : 'sin equipos ligados'}</div></div>${puede('activos_crear') ? `<button class="btn sm" data-ligar="${f.id}" title="Marcar los equipos de esta compra">🔗 Equipos…</button>` : ''}</div>`; }).join('')}</div>`
-        : '<div class="small muted">Adjunta la factura abajo con el tipo de documento de facturas y después pulsa «🔗 Equipos…» para marcar los equipos de esa compra.</div>'}
-      <h3 style="margin:16px 0 8px">Documentos (facturas, contratos, presupuestos…)</h3><div id="adj"></div>`;
-    // al adjuntar, el tipo propuesto es el de facturas (en Ajustes puede llamarse «Factura» o «Facturas»)
-    tabAdjuntos(m.body.querySelector('#adj'), 'proveedor', id, pintar, opciones('documento').find(t => /factura/i.test(t)));
+        <tr><td colspan="7" style="text-align:right"><b>Total</b></td><td class="num"><b>${euros(tot)}</b></td></tr></tbody></table></div>`, { extra: n(cs.length, 'equipo', 'equipos') }) : ''}
+      <div class="panel"><div class="ph"><h3>Documentos</h3><span class="small muted">facturas, garantías, contratos, presupuestos…</span>
+        ${puede('adjuntar') ? `<span class="right row" style="gap:6px"><select id="tipo-adj" style="width:220px">${tipos.map(t => `<option ${t === propuesto ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select><button class="btn sm pri" data-subir>📎 Adjuntar documento…</button></span>` : ''}</div>
+        ${docs.length ? '' : '<div class="pb small muted">Aún no hay documentos. Al adjuntarlos, salen abajo agrupados por tipo; con «🔗 Equipos…» se ligan a los equipos que correspondan.</div>'}</div>
+      ${secciones}
+      ${gs.length ? plegable('prov-costes', '<h3>Otros costes</h3>', `<div class="lista">${gs.map(g => `<div class="item">🧾<div class="grow"><b>${esc(g.concepto)}</b><div class="small muted">${fecha(g.fecha)} · ${esc(g.partida || '')}</div></div><b>${euros(g.importe)}</b></div>`).join('')}</div>`, { extra: n(gs.length, 'coste', 'costes') }) : ''}
+      ${ls.length && puede('licencias') ? plegable('prov-lic', '<h3>Licencias</h3>', `<div class="lista">${ls.map(l => `<div class="item">🔐<div class="grow"><b>${esc(l.nombre)}</b></div><b>${euros(l.coste)}${PERIODO[l.periodo] || ''}</b></div>`).join('')}</div>`, { extra: n(ls.length, 'licencia', 'licencias') }) : ''}
+      </div>`;
+  }
+  function subir() {
+    const i = document.createElement('input'); i.type = 'file'; i.multiple = true;
+    i.onchange = async () => {
+      const tipo = m.body.querySelector('#tipo-adj').value;
+      try {
+        for (const f of i.files) {
+          if (f.size > 50 * 1048576) { toast(`${f.name}: supera 50 MB`, 'error'); continue; }
+          await inv('subir_adjunto', { entidad: 'proveedor', entidadId: id, nombre: f.name, tipo, datos: await leerArchivo(f) });
+        }
+        toast('Documento adjuntado');
+        await acc.refrescar();
+      } catch (er) { toast(er.message, 'error'); }
+    };
+    i.click();
   }
   FICHAS.add(pintar);
   m.body.addEventListener('click', async (e) => {
-    const lg = e.target.closest('[data-ligar]'); if (lg) return dialogoEquiposFactura(+lg.dataset.ligar);
+    const lg = e.target.closest('[data-ligar]'); if (lg) return dialogoEquiposDoc(+lg.dataset.ligar);
+    const dg = e.target.closest('[data-dguardar]');
+    if (dg) { const d = D.ix.adjuntos.get(+dg.dataset.dguardar); const ruta = await dialogo.save({ defaultPath: d.nombre }); if (ruta) await inv('guardar_adjunto_como', { id: d.id, ruta }).then(() => toast('Copia guardada')).catch(er => toast(er.message, 'error')); return; }
+    const dq = e.target.closest('[data-dquitar]');
+    if (dq) { const d = D.ix.adjuntos.get(+dq.dataset.dquitar); if (!await confirmar(`¿Quitar «${esc(d.nombre)}»?${equiposDeDoc(d).length ? ' Los equipos ligados se quedan sin este documento.' : ''}`, { peligro: true, si: 'Quitar' })) return; await inv('eliminar_adjunto', { id: d.id }).catch(er => toast(er.message, 'error')); await acc.refrescar(); return; }
+    if (e.target.closest('[data-subir]')) return subir();
     const fc = e.target.closest('[data-factura]'); if (fc) return abrirFactura(fc.dataset.factura);
     const t = e.target.closest('[data-act]'); if (t) return acc.abrirActivo(+t.dataset.act);
     const x = e.target.closest('[data-x]')?.dataset.x;

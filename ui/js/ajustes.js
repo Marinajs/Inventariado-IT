@@ -20,6 +20,7 @@ export function render(el) {
       <label class="f c2"><span>Nombre de la empresa</span><input type="text" name="empresa_nombre" value="${esc(c.empresa_nombre)}"></label>
       <div class="c2"><div class="small muted" style="font-weight:550;margin-bottom:5px">Logo para las hojas</div>${fotoPick(c.empresa_logo, '🏢')}</div>
       <label class="f c4"><span>Condiciones que se imprimen en la hoja de entrega</span><textarea name="condiciones_entrega" rows="4">${esc(c.condiciones_entrega)}</textarea></label>
+      <label class="f c4"><span>Condiciones que se imprimen en la hoja de préstamo</span><textarea name="condiciones_prestamo" rows="3">${esc(c.condiciones_prestamo)}</textarea></label>
       <label class="f c2"><span>Prefijo del código interno</span><input type="text" name="prefijo_codigo" value="${esc(c.prefijo_codigo)}" placeholder="INV-"></label>
       <label class="f c2"><span>Dominio de Freshdesk</span><input type="text" name="freshdesk_dominio" value="${esc(c.freshdesk_dominio)}" placeholder="empresa.freshdesk.com"></label>
       </div><button class="btn pri" style="margin-top:12px" id="g-emp">Guardar</button></div></div>
@@ -137,6 +138,7 @@ function panelSim() {
 let listaSel = 'documento';
 const USOS = {
   documento: (v) => (D.t.adjuntos || []).filter(a => a.tipo === v).length,
+  marca: (v) => (D.t.activos || []).filter(a => a.marca === v).length,
   ubicacion: (v) => (D.t.activos || []).filter(a => a.ubicacion === v).length + (D.t.personas || []).filter(p => p.ubicacion === v).length,
   departamento: (v) => (D.t.personas || []).filter(p => p.departamento === v).length,
   cargo: (v) => (D.t.personas || []).filter(p => p.cargo === v).length,
@@ -144,6 +146,7 @@ const USOS = {
 /** Valores escritos en las fichas (a mano, del Directorio Activo o de un Excel) que aún no están en la lista. */
 const EN_USO = {
   documento: () => (D.t.adjuntos || []).map(a => a.tipo),
+  marca: () => (D.t.activos || []).map(a => a.marca),
   ubicacion: () => [...(D.t.activos || []).map(a => a.ubicacion), ...(D.t.personas || []).map(p => p.ubicacion)],
   departamento: () => (D.t.personas || []).map(p => p.departamento),
   cargo: () => (D.t.personas || []).map(p => p.cargo),
@@ -161,6 +164,7 @@ export async function añadirALista(lista, valores) {
 }
 const AYUDA_LISTA = {
   documento: 'Tipo que se elige al adjuntar un documento a un activo, una ficha, un proveedor o una línea.',
+  marca: 'Desplegable «Marca» de los activos. También se puede añadir una nueva desde el propio formulario con «＋ Añadir otra…».',
   ubicacion: 'Desplegable «Ubicación» de los activos y de las fichas de usuario: sedes, plantas, salas…',
   departamento: 'Desplegable «Departamento» de las fichas de usuario. Las cuentas del Directorio Activo traen el suyo: si no está en la lista, se conserva y sale aviso aquí abajo.',
   cargo: 'Desplegable «Cargo» de las fichas de usuario.',

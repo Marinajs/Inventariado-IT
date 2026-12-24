@@ -254,7 +254,7 @@ export function form(defs, v = {}) {
       case 'persona': inp = `<select name="${d.n}" data-num>${opcionesPersonas(val, { vacia: d.vacia || '— Nadie —' })}</select>`; break;
       case 'categoria': inp = `<select name="${d.n}" data-num>${opcionesCategorias(val)}</select>`; break;
       case 'proveedor': inp = `<select name="${d.n}" data-num>${opcionesProveedores(val)}</select>`; break;
-      case 'lista': inp = `<select name="${d.n}">${opcionesLista(d.lista, val, d.vacia)}</select>`; break;
+      case 'lista': inp = `<select name="${d.n}" data-lista="${d.lista}">${opcionesLista(d.lista, val, d.vacia)}${puede('desplegables_crear') ? '<option value="__nueva">＋ Añadir otra…</option>' : ''}</select>`; break;
       case 'check': return `<label class="check ${d.c || ''}"><input type="checkbox" name="${d.n}" ${val === 1 || val === true || val === '1' ? 'checked' : ''}> ${d.l}</label>`;
       case 'number': inp = `<input type="number" step="${d.step || 'any'}" name="${d.n}" value="${esc(val)}" ${ph}>`; break;
       default: inp = `<input type="${d.t || 'text'}" name="${d.n}" value="${esc(val)}" ${ph} ${d.dl ? `list="dl-${d.n}"` : ''}>${d.dl ? `<datalist id="dl-${d.n}">${d.dl.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}`;
@@ -398,3 +398,37 @@ export function activarOrden(root, st, repintar) {
     repintar();
   });
 }
+
+// «＋ Añadir otra…» en los desplegables de Ajustes: se crea la opción sin salir del formulario.
+document.addEventListener('change', async (e) => {
+  const s = e.target;
+  if (!(s instanceof HTMLSelectElement) || !s.dataset.lista || s.value !== '__nueva') return;
+  const antes = s.dataset.antes || '';
+  s.value = antes;
+  const v = await pedir('Añadir al desplegable', [{ n: 'valor', l: 'Nombre nuevo', req: true, c: 'c4' }], {}, { boton: 'Añadir' });
+  const nuevo = v?.valor?.trim();
+  if (!nuevo) return;
+  const ya = opciones(s.dataset.lista).find(x => x.toLowerCase() === nuevo.toLowerCase());
+  if (!ya) {
+    try { await inv('guardar', { tabla: 'opciones', datos: { lista: s.dataset.lista, valor: nuevo } }); (D.t.opciones ||= []).push({ lista: s.dataset.lista, valor: nuevo, orden: 9999 }); }
+    catch (er) { toast(er.message, 'error'); return; }
+  }
+  const val = ya || nuevo;
+  if (![...s.options].some(o => o.value === val)) s.querySelector('option[value="__nueva"]').before(new Option(val, val));
+  s.value = val; s.dataset.antes = val;
+  s.dispatchEvent(new Event('input', { bubbles: true }));
+});
+document.addEventListener('focusin', (e) => { const s = e.target; if (s instanceof HTMLSelectElement && s.dataset.lista && s.value !== '__nueva') s.dataset.antes = s.value; });
+
+// ---------- secciones plegables (recuerdan si estaban abiertas) ----------
+const plegados = () => { try { return JSON.parse(localStorage.plegados || '{}'); } catch { return {}; } };
+/** Panel que se abre y se cierra pinchando en el título. clave: para recordarlo; cab: HTML del título; extra: a la derecha. */
+export function plegable(clave, cab, cuerpo, { extra = '', cerrado = false, cls = '' } = {}) {
+  const p = plegados(), abierto = clave in p ? p[clave] : !cerrado;
+  return `<details class="panel plegable ${cls}" data-plegable="${esc(clave)}" ${abierto ? 'open' : ''}><summary class="ph"><span class="flecha">▸</span>${cab}${extra ? `<span class="right row" style="gap:6px">${extra}</span>` : ''}</summary><div class="pb">${cuerpo}</div></details>`;
+}
+document.addEventListener('toggle', (e) => {
+  const d = e.target;
+  if (!(d instanceof HTMLDetailsElement) || !d.dataset.plegable) return;
+  const p = plegados(); p[d.dataset.plegable] = d.open; localStorage.plegados = JSON.stringify(p);
+}, true);

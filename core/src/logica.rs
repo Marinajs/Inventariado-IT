@@ -389,6 +389,34 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
                 Ok(json!(n))
             })
         }
+        "ligar_documento" => {
+            // garantías, contratos… del proveedor: un documento puede ir con varios equipos
+            exige(op, "finanzas")?;
+            exige(op, "activos_crear")?;
+            let id: i64 = arg(a, "id")?;
+            let mut activos: Vec<i64> = arg(a, "activos")?;
+            activos.sort_unstable();
+            activos.dedup();
+            st.con(|c| {
+                let tx = c.transaction()?;
+                let (nombre, antes): (String, Option<String>) = tx
+                    .query_row("SELECT COALESCE(nombre,''), equipos FROM adjuntos WHERE id=? AND entidad='proveedor'", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .map_err(|_| Fallo("Ese documento ya no existe en el proveedor".into()))?;
+                let antes: Vec<i64> = antes.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+                let existe = |x: i64| tx.query_row("SELECT 1 FROM activos WHERE id=?", [x], |_| Ok(())).is_ok();
+                let activos: Vec<i64> = activos.into_iter().filter(|x| existe(*x)).collect();
+                let val = if activos.is_empty() { None } else { Some(serde_json::to_string(&activos)?) };
+                tx.execute("UPDATE adjuntos SET equipos=? WHERE id=?", params![val, id])?;
+                for x in activos.iter().filter(|x| !antes.contains(x)) {
+                    db::log(&tx, &op.nombre, "activo", *x, Some(*x), None, "Adjunto", &format!("Ligado al documento del proveedor «{nombre}»"))?;
+                }
+                for x in antes.iter().filter(|x| !activos.contains(x) && existe(**x)) {
+                    db::log(&tx, &op.nombre, "activo", *x, Some(*x), None, "Adjunto", &format!("Quitado del documento del proveedor «{nombre}»"))?;
+                }
+                tx.commit()?;
+                Ok(json!(activos.len()))
+            })
+        }
         "eliminar_adjunto" => {
             exige(op, "adjuntar")?;
             let id: i64 = arg(a, "id")?;
@@ -421,15 +449,17 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
             })
         }
         "guardar_hoja" => {
-            exige(op, "asignar")?;
             let pid: i64 = arg(a, "persona_id")?;
             let tipo: String = arg(a, "tipo")?;
+            // la hoja de un préstamo la puede hacer quien gestiona préstamos; queda también en el propio préstamo
+            let prestamo: Option<i64> = opt(a, "prestamo_id")?;
+            exige(op, if prestamo.is_some() { "prestamos" } else { "asignar" })?;
             let activos: Vec<i64> = arg(a, "activos")?;
             let html: String = arg(a, "html")?;
             let fecha = hoy();
             // el tipo de documento lo elige quien hace la hoja (Ajustes → Desplegables); si no, el de siempre
             let documento: String = opt::<String>(a, "documento")?.map(|d| d.trim().to_string()).unwrap_or_default();
-            let titulo = if !documento.is_empty() { documento.as_str() } else if tipo == "devolucion" { "Hoja de devolución" } else { "Hoja de entrega" };
+            let titulo = if !documento.is_empty() { documento.as_str() } else if tipo == "devolucion" { "Hoja de devolución" } else if prestamo.is_some() { "Hoja de préstamo" } else { "Hoja de entrega" };
             let archivo = st.escribir_archivo("hoja.html", html.as_bytes())?;
             st.con(|c| {
                 let tx = c.transaction()?;
@@ -443,6 +473,9 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
                     Ok(tx.last_insert_rowid())
                 };
                 let principal = ins("persona", pid)?;
+                if let Some(pr) = prestamo {
+                    ins("prestamo", pr)?;
+                }
                 db::log(&tx, &op.nombre, "usuario", pid, None, Some(pid), "Hoja firmada", &format!("{titulo} firmada ({} equipos)", activos.len()))?;
                 for x in &activos {
                     ins("activo", *x)?;
@@ -757,7 +790,7 @@ fn ampliar_prestamo(st: &Estado, op: &Operador, id: i64, hasta: String) -> R<()>
         if choque > 0 {
             return fallo("Choca con otra reserva del mismo equipo");
         }
-        c.execute("UPDATE prestamos SET hasta=?, aviso_ultimo=NULL WHERE id=?", params![hasta, id])?;
+        c.execute("UPDATE prestamos SET hasta=?, aviso_ultimo=NULL, aviso_dia=NULL WHERE id=?", params![hasta, id])?;
         db::log(c, &op.nombre, "préstamo", id, Some(aid), p.get("persona_id").and_then(|v| v.as_i64()), "Préstamo", &format!("Devolución aplazada al {hasta}"))?;
         Ok(())
     })
@@ -793,20 +826,23 @@ pub fn procesar_prestamos(st: &Estado, propagar_errores: bool) -> R<(usize, usiz
                 Some(_) => {}
             }
         }
-        let vencidos = db::filas(
-            &tx,
-            "SELECT p.id, p.desde, p.hasta, p.motivo, a.nombre AS activo, a.serial, a.codigo, TRIM(u.nombre||' '||COALESCE(u.apellidos,'')) AS persona, u.email
-             FROM prestamos p JOIN activos a ON a.id=p.activo_id LEFT JOIN personas u ON u.id=p.persona_id
-             WHERE p.estado='activo' AND p.hasta < ?1 AND (p.aviso_ultimo IS NULL OR p.aviso_ultimo < ?1)",
-            &[SV::Text(hoy.clone())],
-        )?;
+        const SEL: &str = "SELECT p.id, p.desde, p.hasta, p.motivo, a.nombre AS activo, a.serial, a.codigo, TRIM(u.nombre||' '||COALESCE(u.apellidos,'')) AS persona, u.email
+             FROM prestamos p JOIN activos a ON a.id=p.activo_id LEFT JOIN personas u ON u.id=p.persona_id";
+        let vencidos = db::filas(&tx, &format!("{SEL} WHERE p.estado='activo' AND p.hasta < ?1 AND (p.aviso_ultimo IS NULL OR p.aviso_ultimo < ?1)"), &[SV::Text(hoy.clone())])?;
+        // el mismo día de la devolución, un recordatorio (una sola vez)
+        let de_hoy = db::filas(&tx, &format!("{SEL} WHERE p.estado='activo' AND p.hasta = ?1 AND p.aviso_dia IS NULL"), &[SV::Text(hoy.clone())])?;
         let cfg = config_todo(&tx)?;
-        let mut avisos = vec![];
+        let mut avisos: Vec<(bool, db::Fila)> = vec![];
         if Smtp::de_config(&cfg, &k).is_some() {
+            for v in de_hoy {
+                if tx.execute("UPDATE prestamos SET aviso_dia=?1 WHERE id=?2 AND aviso_dia IS NULL", params![hoy, v["id"].as_i64()])? == 1 {
+                    avisos.push((true, v));
+                }
+            }
             for v in vencidos {
                 let n = tx.execute("UPDATE prestamos SET aviso_ultimo=?1 WHERE id=?2 AND (aviso_ultimo IS NULL OR aviso_ultimo < ?1)", params![hoy, v["id"].as_i64()])?;
                 if n == 1 {
-                    avisos.push(v);
+                    avisos.push((false, v));
                 }
             }
         }
@@ -816,29 +852,39 @@ pub fn procesar_prestamos(st: &Estado, propagar_errores: bool) -> R<(usize, usiz
     let mut enviados = 0;
     if let Some(s) = Smtp::de_config(&cfg, &k) {
         let it: Vec<String> = cfg.get("aviso_destino").cloned().unwrap_or_default().split([',', ';']).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
-        for v in avisos {
+        // 2026-12-24 → 24/12/2026
+        let f = |iso: &str| {
+            let p: Vec<&str> = iso.split('-').collect();
+            if p.len() == 3 { format!("{}/{}/{}", p[2], p[1], p[0]) } else { iso.to_string() }
+        };
+        for (es_hoy, v) in avisos {
             let g = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
             let mut para = it.clone();
             if cfg.get("avisar_usuario").map(|x| x == "1").unwrap_or(false) && !g("email").is_empty() {
                 para.push(g("email"));
             }
-            let asunto = format!("Préstamo vencido: {} {} — {}", g("activo"), if g("serial").is_empty() { String::new() } else { format!("(S/N {})", g("serial")) }, g("persona"));
+            let serie = if g("serial").is_empty() { String::new() } else { format!(" (S/N {})", g("serial")) };
+            let asunto = if es_hoy { format!("Hoy se devuelve: {}{serie} — {}", g("activo"), g("persona")) } else { format!("Préstamo vencido: {}{serie} — {}", g("activo"), g("persona")) };
+            let (titulo, color, texto, cierre) = if es_hoy {
+                ("📅 Hoy toca devolver el equipo prestado", "#6a4ce2", format!("El préstamo del equipo termina <b>hoy, {}</b>.", f(&g("hasta"))), "Por favor, devuélvelo hoy al departamento de IT o contacta con nosotros si necesitas ampliar el préstamo.")
+            } else {
+                ("⏰ Préstamo sin devolver", "#d03b3b", format!("El equipo que se te prestó debía devolverse el <b>{}</b> y todavía consta como no devuelto.", f(&g("hasta"))), "Por favor, devuélvelo al departamento de IT lo antes posible o contacta con nosotros para ampliar el préstamo.")
+            };
             let html = format!(
-                "<div style='font-family:Segoe UI,Arial;font-size:14px'><h2 style='color:#d03b3b'>⏰ Préstamo sin devolver</h2>\
-                 <p>Hola {persona},</p><p>El equipo que se te prestó debía devolverse el <b>{hasta}</b> y todavía consta como no devuelto.</p>\
+                "<div style='font-family:Segoe UI,Arial;font-size:14px'><h2 style='color:{color}'>{titulo}</h2>\
+                 <p>Hola {persona},</p><p>{texto}</p>\
                  <table style='border-collapse:collapse'>\
                  <tr><td style='padding:4px 12px 4px 0;color:#666'>Equipo</td><td><b>{activo}</b> {codigo}</td></tr>\
                  <tr><td style='padding:4px 12px 4px 0;color:#666'>Nº de serie</td><td>{serial}</td></tr>\
                  <tr><td style='padding:4px 12px 4px 0;color:#666'>Prestado desde</td><td>{desde}</td></tr>\
                  <tr><td style='padding:4px 12px 4px 0;color:#666'>Motivo</td><td>{motivo}</td></tr></table>\
-                 <p>Por favor, devuélvelo al departamento de IT lo antes posible o contacta con nosotros para ampliar el préstamo.</p>\
+                 <p>{cierre}</p>\
                  <p style='color:#888'>— Inventario</p></div>",
                 persona = esc(&g("persona")),
-                hasta = esc(&g("hasta")),
                 activo = esc(&g("activo")),
                 codigo = esc(&g("codigo")),
                 serial = esc(&g("serial")),
-                desde = esc(&g("desde")),
+                desde = esc(&f(&g("desde"))),
                 motivo = esc(&g("motivo")),
             );
             match s.enviar(&para, &asunto, &html) {

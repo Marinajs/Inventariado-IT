@@ -1,5 +1,7 @@
 // Pestaña Préstamo de equipos: calendario con barras de colores, alta, devolución y avisos.
-import { D, acc, FICHAS, inv, $, esc, on, toast, puede, modal, confirmar, fecha, persona, activo, nomPersona, nomActivo, colorDe, sumarDias, diasEntre, iso8601, opcionesPersonas, cat, avatar, miniatura, badgeEstado, pedir } from './core.js';
+import { D, acc, FICHAS, inv, $, esc, on, toast, puede, modal, confirmar, fecha, persona, activo, nomPersona, nomActivo, colorDe, sumarDias, diasEntre, iso8601, opcionesPersonas, cat, avatar, miniatura, badgeEstado, pedir, plegable, fechaHora, dialogo } from './core.js';
+import { hojaPrestamo } from './hoja.js';
+import { adjuntosDe } from './comunes.js';
 
 let mes = null; // primer día del mes visible (Date)
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -8,6 +10,8 @@ const vencido = (p) => p.estado === 'activo' && p.hasta < D.hoy;
 const ETQ = { programado: ['Programado', '#d48a00'], activo: ['En curso', '#6a4ce2'], devuelto: ['Devuelto', '#0a9e62'], cancelado: ['Cancelado', '#8b92a3'] };
 const etiqueta = (p) => vencido(p) ? ['Vencido', '#d63a3a'] : ETQ[p.estado] || [p.estado, '#888'];
 const badgeP = (p) => { const [l, c] = etiqueta(p); return `<span class="badge" style="background:${c}1c;color:${c}">${l}</span>`; };
+const corto = (u) => u ? [u.nombre, (u.apellidos || '').trim().split(/\s+/)[0]].filter(Boolean).join(' ') : 'Sin usuario';
+const hojasDe = (pid) => adjuntosDe('prestamo', pid);
 const fin = (p) => p.estado === 'devuelto' ? (p.devuelto || p.hasta) : (vencido(p) ? D.hoy : p.hasta);
 
 export function render(el) {
@@ -37,13 +41,32 @@ export function render(el) {
     catch (x) { toast(x.message, 'error'); } finally { e.target.disabled = false; }
   };
   pintarCalendario($('#cal', el));
-  const bloque = (tit, color, lista) => lista.length ? `<div class="panel"><div class="ph"><span class="dot" style="background:${color}"></span><h3>${tit}</h3><span class="right small muted">${lista.length}</span></div><div class="pb lista">${lista.map(p => {
+  const bloque = (clave, tit, color, lista) => lista.length ? plegable('pre-' + clave, `<span class="dot" style="background:${color}"></span><h3>${tit}</h3>`, `<div class="lista">${lista.map(p => {
     const a = activo(p.activo_id), u = persona(p.persona_id);
-    return `<div class="item click" data-p="${p.id}" style="border-left:4px solid ${colorPrest(p)}">${avatar(u)}<div class="grow" style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a?.nombre || 'Equipo borrado')}</b><div class="small muted">${esc(nomPersona(u))} · ${fecha(p.desde)} → ${fecha(p.hasta)}</div>${conflicto(p) ? '<div class="small" style="color:var(--bad)">⚠ El equipo no está Disponible</div>' : ''}</div></div>`;
-  }).join('')}</div></div>` : '';
+    return `<div class="item click" data-p="${p.id}" style="border-left:4px solid ${colorPrest(p)}">${avatar(u)}<div class="grow" style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a?.nombre || 'Equipo borrado')}</b><div class="small muted">${esc(nomPersona(u))} · ${fecha(p.desde)} → ${fecha(p.hasta)}</div>${conflicto(p) ? '<div class="small" style="color:var(--bad)">⚠ El equipo no está Disponible</div>' : ''}</div>${hojasDe(p.id).length ? '<span title="Hoja de préstamo firmada">📝</span>' : ''}</div>`;
+  }).join('')}</div>`, { extra: `<span class="small muted">${lista.length}</span>` }) : '';
   const devueltos = ps.filter(p => p.estado === 'devuelto').sort((a, b) => (b.devuelto || '').localeCompare(a.devuelto || '')).slice(0, 6);
-  $('#lado', el).innerHTML = (bloque('Vencidos', '#d63a3a', venc) + bloque('En curso', '#6a4ce2', curso) + bloque('Programados', '#d48a00', prog.sort((a, b) => a.desde.localeCompare(b.desde))) + bloque('Últimas devoluciones', '#0a9e62', devueltos)) ||
+  // hojas de préstamo firmadas: se van guardando aquí, la más reciente arriba
+  const hojas = (D.t.adjuntos || []).filter(x => x.entidad === 'prestamo' && D.ix.prestamos?.has(x.entidad_id)).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+  const bHojas = hojas.length ? plegable('pre-hojas', '<span>📝</span><h3>Hojas de préstamo firmadas</h3>', `<div class="lista" style="max-height:290px;overflow:auto">${hojas.map(x => {
+    const p = D.ix.prestamos.get(x.entidad_id), a = activo(p.activo_id), u = persona(p.persona_id);
+    return `<div class="item click" data-hoja="${x.id}">${avatar(u)}<div class="grow" style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(corto(u))} · ${esc(a?.nombre || 'Equipo borrado')}</b><div class="small muted">Firmada el ${fechaHora(x.fecha)} · hasta ${fecha(p.hasta)}</div></div>
+      <button class="btn sm" data-hguardar="${x.id}" title="Guardar una copia">💾</button>${puede('adjuntar') ? `<button class="btn sm peligro" data-hquitar="${x.id}" title="Quitar">🗑</button>` : ''}</div>`;
+  }).join('')}</div>`, { extra: `<span class="small muted">${hojas.length}</span>` }) : '';
+  $('#lado', el).innerHTML = (bHojas + bloque('venc', 'Vencidos', '#d63a3a', venc) + bloque('curso', 'En curso', '#6a4ce2', curso) + bloque('prog', 'Programados', '#d48a00', prog.sort((a, b) => a.desde.localeCompare(b.desde))) + bloque('dev', 'Últimas devoluciones', '#0a9e62', devueltos)) ||
     '<div class="vacio"><div class="e">🔁</div>Sin préstamos todavía</div>';
+  on($('#lado', el), '[data-hoja]', 'click', (e, b) => { if (e.target.closest('button')) return; inv('abrir_adjunto', { id: +b.dataset.hoja }).catch(x => toast(x.message, 'error')); });
+  on($('#lado', el), '[data-hguardar]', 'click', async (e, b) => {
+    const x = D.ix.adjuntos.get(+b.dataset.hguardar);
+    const ruta = await dialogo.save({ defaultPath: x.nombre });
+    if (ruta) await inv('guardar_adjunto_como', { id: x.id, ruta }).then(() => toast('Copia guardada')).catch(er => toast(er.message, 'error'));
+  });
+  on($('#lado', el), '[data-hquitar]', 'click', async (e, b) => {
+    const x = D.ix.adjuntos.get(+b.dataset.hquitar);
+    if (!await confirmar(`¿Quitar «${esc(x.nombre)}» de Préstamos? Sigue en los documentos del usuario y del equipo.`, { peligro: true, si: 'Quitar' })) return;
+    await inv('eliminar_adjunto', { id: x.id }).catch(er => toast(er.message, 'error'));
+    await acc.refrescar();
+  });
   on(el, '[data-p]', 'click', (e, b) => abrirPrestamo(+b.dataset.p));
   on($('#cal', el), '.fondo', 'click', (e, f) => nuevoPrestamo({ desde: f.dataset.d < D.hoy ? D.hoy : f.dataset.d }));
 }
@@ -75,7 +98,7 @@ function pintarCalendario(cal) {
       const col = diasEntre(ws, s.a) + 1, span = diasEntre(s.a, s.b) + 1, a = activo(s.p.activo_id), u = persona(s.p.persona_id);
       const cls = [s.p.estado, vencido(s.p) ? 'vencido' : '', s.p.desde < ws ? 'cont-izq' : '', fin(s.p) > we ? 'cont-der' : ''].join(' ');
       const tip = `<b>${esc(a?.nombre || 'Equipo borrado')}</b>${a?.serial ? '<br>S/N ' + esc(a.serial) : ''}<br>👤 ${esc(nomPersona(u))}<br>${fecha(s.p.desde)} → ${fecha(s.p.hasta)}<br>${esc(s.p.motivo || '')}<br>${etiqueta(s.p)[0]}`;
-      fila += `<div class="barra ${cls}" data-p="${s.p.id}" data-tip="${esc(tip)}" style="grid-row:${s.c + 2};grid-column:${col} / span ${span};background:${colorPrest(s.p)}">${esc(a?.nombre || '¿?')}${a?.serial ? ' · ' + esc(a.serial) : ''} — ${esc(u?.nombre || '')}</div>`;
+      fila += `<div class="barra ${cls}" data-p="${s.p.id}" data-tip="${esc(tip)}" style="grid-row:${s.c + 2};grid-column:${col} / span ${span};background:${colorPrest(s.p)}">${esc(corto(u))} · ${esc(a?.nombre || '¿?')}</div>`;
     }
     html += `<div class="semana" style="min-height:${Math.max(108, 34 + carriles.length * 26)}px">${fila}</div>`;
   }
@@ -99,7 +122,8 @@ export function abrirPrestamo(id) {
       ${vencido(p) ? `<div class="dato"><div class="k">Retraso</div><div class="v" style="color:var(--bad)">${diasEntre(p.hasta, D.hoy)} días ${p.aviso_ultimo ? `· último aviso ${fecha(p.aviso_ultimo)}` : ''}</div></div>` : ''}
       <div class="dato ancho"><div class="k">Motivo</div><div class="v">${esc(p.motivo || '—')}</div></div>${p.notas ? `<div class="dato ancho"><div class="k">Notas</div><div class="v">${esc(p.notas)}</div></div>` : ''}
       <div class="dato"><div class="k">Registrado por</div><div class="v small">${esc(p.operador || '')}</div></div></div>
-      <div class="acciones" style="margin-top:14px">${p.estado === 'activo' ? '<button class="btn pri" data-x="devolver">↩️ Marcar devuelto</button><button class="btn" data-x="ampliar">📅 Ampliar plazo</button>' : ''}
+      ${hojasDe(id).length ? `<h3 style="margin:14px 0 6px">📝 Hoja de préstamo</h3><div class="lista">${hojasDe(id).map(x => `<div class="item click" data-hoja="${x.id}"><span style="font-size:20px">📝</span><div class="grow"><b>${esc(x.nombre)}</b><div class="small muted">${esc(x.tipo || '')} · ${fechaHora(x.fecha)} · ${esc(x.operador || '')}</div></div></div>`).join('')}</div>` : ''}
+      <div class="acciones" style="margin-top:14px">${['activo', 'programado'].includes(p.estado) ? `<button class="btn" data-x="hoja">✍️ ${hojasDe(id).length ? 'Otra hoja de préstamo' : 'Hoja de préstamo'}</button>` : ''}${p.estado === 'activo' ? '<button class="btn pri" data-x="devolver">↩️ Marcar devuelto</button><button class="btn" data-x="ampliar">📅 Ampliar plazo</button>' : ''}
       ${p.estado === 'programado' ? '<button class="btn" data-x="ampliar">📅 Cambiar fecha fin</button><button class="btn peligro" data-x="cancelar">Cancelar préstamo</button>' : ''}
       ${['devuelto', 'cancelado'].includes(p.estado) ? '<button class="btn peligro" data-x="borrar">🗑 Borrar registro</button>' : ''}</div>`;
   }
@@ -108,7 +132,9 @@ export function abrirPrestamo(id) {
     const p = D.ix.prestamos.get(id);
     const ac = e.target.closest('[data-act]'); if (ac) return acc.abrirActivo(+ac.dataset.act);
     const pe = e.target.closest('[data-per]'); if (pe) return acc.abrirPersona(+pe.dataset.per);
+    const hj = e.target.closest('[data-hoja]'); if (hj) return inv('abrir_adjunto', { id: +hj.dataset.hoja }).catch(er => toast(er.message, 'error'));
     const x = e.target.closest('[data-x]')?.dataset.x; if (!x) return;
+    if (x === 'hoja') return hojaPrestamo(id);
     try {
       if (x === 'devolver') {
         const v = await pedir('Devolución del equipo', [{ n: 'estado', l: '¿Cómo vuelve el equipo?', t: 'select', op: [['Disponible', '✅ Bien: Disponible'], ['Reparación', '🔧 Necesita reparación'], ['Estropeado', '⚠️ Estropeado']], c: 'c4' }, { n: 'nota', l: 'Nota (opcional)', c: 'c4' }], {}, { boton: 'Marcar devuelto' });
@@ -155,9 +181,13 @@ export function nuevoPrestamo(o = {}) {
       t: 'Crear préstamo', cls: 'pri', fn: async (mm) => {
         const g = (s) => mm.body.querySelector(s).value;
         if (!g('#np-a') || !g('#np-p') || !g('#np-d') || !g('#np-h') || !g('#np-m').trim()) { toast('Rellena equipo, usuario, fechas y motivo', 'error'); return false; }
-        await inv('crear_prestamo', { activoId: +g('#np-a'), personaId: +g('#np-p'), desde: g('#np-d'), hasta: g('#np-h'), motivo: g('#np-m').trim() });
+        const nuevo = await inv('crear_prestamo', { activoId: +g('#np-a'), personaId: +g('#np-p'), desde: g('#np-d'), hasta: g('#np-h'), motivo: g('#np-m').trim() });
         toast('Préstamo creado');
         await acc.refrescar();
+        if (nuevo && D.ix.prestamos?.has(nuevo)) modal({
+          titulo: '✍️ ¿Firmamos la hoja de préstamo?', ancho: 470, cuerpo: '<p style="margin:0">Si el usuario está delante, puede firmar ahora la hoja con el equipo, las fechas y las condiciones. Si no, la tienes luego en la ficha del préstamo.</p>',
+          botones: [{ t: 'Más tarde' }, { t: '✍️ Firmar ahora', cls: 'pri', fn: () => { hojaPrestamo(nuevo); } }],
+        });
       },
     }],
   });

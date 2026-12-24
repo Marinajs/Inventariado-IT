@@ -1,5 +1,5 @@
 // Hoja de entrega / devolución de material, firmada con el dedo, ratón o lápiz.
-import { D, acc, inv, $, $$, esc, on, toast, modal, opciones, persona, activo, nomPersona, cat, opcionesPersonas, comoDataURL, imprimir, fecha, badgeEstado, miniatura, confirmar, simsDeActivo, telefono } from './core.js';
+import { D, acc, inv, $, $$, esc, on, toast, modal, opciones, persona, activo, nomPersona, cat, opcionesPersonas, comoDataURL, imprimir, fecha, badgeEstado, miniatura, confirmar, simsDeActivo, telefono, diasEntre } from './core.js';
 
 function pad(canvas) {
   const g = canvas.getContext('2d');
@@ -209,10 +209,11 @@ export function hojaEntrega(o = {}) {
 }
 
 /** filas: [{ a: activo, devuelve?: bool, e?: 'bien'|'danos'|'falta', n?: nota }] */
-export function hojaHTML({ tipo, documento, p, filas, tecnico, obs, cond, firmaU, firmaT, logo }) {
+export function hojaHTML({ tipo, documento, p, filas, tecnico, obs, cond, firmaU, firmaT, logo, prestamo }) {
   const empresa = esc(D.cfg.empresa_nombre || '');
-  const dev = tipo === 'devolucion';
-  const tit = (dev ? 'Hoja de devolución de material' : 'Hoja de entrega de material') + (!dev && /anexo/i.test(documento || '') ? ' (anexo)' : '');
+  const dev = tipo === 'devolucion', pre = tipo === 'prestamo';
+  const color = dev ? '#6a4ce2' : pre ? '#0b8f86' : '#2f5bd3';
+  const tit = (dev ? 'Hoja de devolución de material' : pre ? 'Hoja de préstamo de material' : 'Hoja de entrega de material') + (!dev && /anexo/i.test(documento || '') ? ' (anexo)' : '');
   const hoyTxt = fecha(D.hoy);
   const devueltos = filas.filter(f => f.devuelve).length;
   const celdaVuelta = (f) => {
@@ -223,11 +224,11 @@ export function hojaHTML({ tipo, documento, p, filas, tecnico, obs, cond, firmaU
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(documento || tit)} - ${esc(nomPersona(p))} - ${hoyTxt}</title><style>
   @page{size:A4;margin:14mm}
   .hoja{font-family:"Segoe UI",Arial,sans-serif;color:#1b1f2a;font-size:10.5pt;max-width:180mm;margin:0 auto}
-  .hoja .cab{display:flex;align-items:center;gap:14px;border-bottom:3px solid ${dev ? '#6a4ce2' : '#2f5bd3'};padding-bottom:10px;margin-bottom:14px}
+  .hoja .cab{display:flex;align-items:center;gap:14px;border-bottom:3px solid ${color};padding-bottom:10px;margin-bottom:14px}
   .hoja .cab img{max-height:16mm;max-width:45mm}
-  .hoja h1{font-size:17pt;margin:0;color:${dev ? '#6a4ce2' : '#2f5bd3'}}
+  .hoja h1{font-size:17pt;margin:0;color:${color}}
   .hoja .meta{margin-left:auto;text-align:right;font-size:9.5pt;color:#555}
-  .hoja h2{font-size:11pt;margin:16px 0 6px;color:${dev ? '#6a4ce2' : '#2f5bd3'};text-transform:uppercase;letter-spacing:.05em}
+  .hoja h2{font-size:11pt;margin:16px 0 6px;color:${color};text-transform:uppercase;letter-spacing:.05em}
   .hoja h2 small{text-transform:none;letter-spacing:0;color:#777;font-weight:400}
   .hoja table{width:100%;border-collapse:collapse}
   .hoja .usr td{padding:3px 10px 3px 0}
@@ -251,7 +252,8 @@ export function hojaHTML({ tipo, documento, p, filas, tecnico, obs, cond, firmaU
   <h2>Usuario/a</h2>
   <table class="usr"><tr><td>Nombre</td><td><b>${esc(nomPersona(p))}</b></td></tr>
   ${p?.usuario ? `<tr><td>Usuario</td><td>${esc(p.usuario)}</td></tr>` : ''}${p?.departamento ? `<tr><td>Departamento</td><td>${esc(p.departamento)}</td></tr>` : ''}${p?.cargo ? `<tr><td>Cargo</td><td>${esc(p.cargo)}</td></tr>` : ''}${p?.email ? `<tr><td>Correo</td><td>${esc(p.email)}</td></tr>` : ''}</table>
-  <h2>Material que ${dev ? 'devuelve' : 'recibe'}${dev && devueltos < filas.length ? ` <small>· devuelve ${devueltos} de ${filas.length}; los tachados quedan pendientes</small>` : ''}</h2>
+  ${pre ? `<h2>Préstamo</h2><table class="usr"><tr><td>Desde</td><td><b>${fecha(prestamo.desde)}</b></td></tr><tr><td>Devolución</td><td><b>${fecha(prestamo.hasta)}</b> <span style="color:#666">(${diasEntre(prestamo.desde, prestamo.hasta) + 1} días)</span></td></tr>${prestamo.motivo ? `<tr><td>Motivo</td><td>${esc(prestamo.motivo)}</td></tr>` : ''}</table>` : ''}
+  <h2>Material que ${dev ? 'devuelve' : pre ? 'se lleva prestado' : 'recibe'}${dev && devueltos < filas.length ? ` <small>· devuelve ${devueltos} de ${filas.length}; los tachados quedan pendientes</small>` : ''}</h2>
   <table class="eq"><thead><tr><th>Código</th><th>Tipo</th><th>Equipo</th><th>Nº de serie</th>${dev ? '<th>Cómo vuelve</th>' : ''}</tr></thead><tbody>
   ${filas.map(f => { const a = f.a; return `<tr class="${dev && !f.devuelve ? 'tach' : ''}"><td>${esc(a.codigo || '')}</td><td>${esc(cat(a.categoria_id).nombre)}</td><td><b>${esc(a.nombre)}</b><br><span style="color:#666">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}</span>${simsDeActivo(a.id).map(s => `<br><span style="color:#666">Línea ${esc(telefono(s.numero))}</span>`).join('')}</td><td>${esc(a.serial || '—')}</td>${dev ? celdaVuelta(f) : ''}</tr>`; }).join('')}
   </tbody></table>
@@ -261,4 +263,59 @@ export function hojaHTML({ tipo, documento, p, filas, tecnico, obs, cond, firmaU
   <div>${firmaT ? `<img src="${firmaT}">` : '<div class="sin"></div>'}<div class="lin">Firma del técnico de IT<br><b>${esc(tecnico)}</b></div></div></div>
   <div class="pie">Documento generado con Inventario · ${hoyTxt}</div>
   </div></body></html>`;
+}
+
+const COND_PRESTAMO = 'El equipo se presta de forma temporal y para uso profesional. El usuario/a se compromete a cuidarlo y a devolverlo en buen estado, con todos sus accesorios, en la fecha indicada. Cualquier incidencia, pérdida o daño se comunicará al departamento de IT.';
+
+/** Hoja de préstamo: la firma quien se lleva el equipo prestado. Se guarda en el préstamo, el usuario y el equipo. */
+export function hojaPrestamo(prestamoId, { alGuardar } = {}) {
+  const pr = D.ix.prestamos?.get(prestamoId);
+  if (!pr) return toast('El préstamo ya no existe', 'error');
+  const a = activo(pr.activo_id), p = persona(pr.persona_id);
+  const docs = opciones('documento');
+  const propuesto = docs.find(d => /pr[ée]stamo/i.test(d)) || 'Documento - Préstamo de equipos';
+  const m = modal({ titulo: '✍️ Hoja de préstamo de material', ancho: 900 });
+  m.body.innerHTML = `
+    <div class="lista" style="margin-bottom:12px">
+      <div class="item">${miniatura(a)}<div class="grow"><b>${esc(a?.nombre || 'Equipo borrado')}</b> <span class="small muted mono">${esc(a?.codigo || '')}</span><div class="small muted">${a ? cat(a.categoria_id).nombre : ''} ${a?.serial ? '· S/N ' + esc(a.serial) : ''}</div></div>
+      <div class="small" style="text-align:right">👤 <b>${esc(nomPersona(p))}</b><div class="muted">${fecha(pr.desde)} → ${fecha(pr.hasta)}</div></div></div></div>
+    <div class="row wrap" style="margin-bottom:10px;align-items:flex-end">
+      <label class="f" style="width:300px"><span>Tipo de documento</span><select id="hp-doc">${[...new Set([propuesto, ...docs])].map(d => `<option ${d === propuesto ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></label>
+      <label class="f" style="width:200px"><span>Técnico de IT</span><input type="text" id="hp-t" value="${esc(D.op.nombre)}"></label></div>
+    <div class="form" style="margin:8px 0 12px">
+      <label class="f c2"><span>Observaciones (estado del equipo, accesorios que lleva…)</span><textarea id="hp-obs" placeholder="Ej.: con cargador y funda. Pequeño arañazo en la tapa."></textarea></label>
+      <label class="f c2"><span>Condiciones (se imprimen en la hoja)</span><textarea id="hp-cond">${esc(D.cfg.condiciones_prestamo || COND_PRESTAMO)}</textarea></label>
+    </div>
+    <div class="firmas">
+      <div class="firma"><div class="fh">Firma del usuario/a<button class="btn sm right" data-limpiar="0">Borrar</button></div><canvas></canvas></div>
+      <div class="firma"><div class="fh">Firma del técnico de IT<button class="btn sm right" data-limpiar="1">Borrar</button></div><canvas></canvas></div>
+    </div>
+    <div class="row" style="margin-top:14px"><button class="btn" id="hp-prev">👁 Vista previa / imprimir sin guardar</button>
+      <button class="btn pri right" id="hp-ok">✔️ Firmar y guardar</button></div>`;
+  const pads = $$('canvas', m.body).map(pad);
+  on(m.body, '[data-limpiar]', 'click', (e, b) => pads[+b.dataset.limpiar].limpiar());
+  const g = (s) => $(s, m.body).value;
+  const construir = async () => hojaHTML({
+    tipo: 'prestamo', documento: g('#hp-doc'), p, filas: a ? [{ a }] : [], tecnico: g('#hp-t'), obs: g('#hp-obs'), cond: g('#hp-cond'),
+    firmaU: pads[0].png(), firmaT: pads[1].png(), logo: await comoDataURL(D.cfg.empresa_logo), prestamo: pr,
+  });
+  $('#hp-prev', m.body).onclick = async () => imprimir(await construir());
+  $('#hp-ok', m.body).onclick = async (ev) => {
+    if (pads[0].vacio()) return toast('Falta la firma del usuario', 'error');
+    if (pads[1].vacio() && !await confirmar('Falta la firma del técnico. ¿Guardar igualmente?')) return;
+    ev.target.disabled = true;
+    try {
+      const html = await construir();
+      await inv('guardar_hoja', { personaId: pr.persona_id, tipo: 'prestamo', prestamoId, documento: g('#hp-doc'), activos: a ? [a.id] : [], html });
+      toast('Hoja de préstamo firmada y guardada');
+      await acc.refrescar();
+      alGuardar?.();
+      m.cerrar();
+      modal({
+        titulo: 'Hoja guardada', ancho: 460, cuerpo: '<p style="margin:0">La hoja firmada está en <b>Préstamos</b> y en los documentos del usuario y del equipo. ¿Quieres imprimirla o guardarla como PDF ahora?</p>',
+        botones: [{ t: 'No, gracias' }, { t: '🖨️ Imprimir / PDF', cls: 'pri', fn: () => { imprimir(html); } }],
+      });
+    } catch (e) { toast(e.message, 'error'); ev.target.disabled = false; }
+  };
+  return m;
 }

@@ -3,6 +3,16 @@
 Numeración `MAYOR.MENOR.PARCHE`: parche para arreglos, menor para funciones nuevas, mayor para cambios incompatibles.
 El apartado de cada versión es lo que verán los usuarios en «Ayuda → Acerca de».
 
+## 2.7.0 (2026-12-24)
+
+- Activos: pinchando en el estado de un equipo en la lista se abre directamente «Cambiar estado».
+- Marca: ahora es un desplegable, como la ubicación, y se mantiene en Ajustes → Desplegables. La primera vez se rellena con las marcas que ya tenían los equipos. En los desplegables de Ajustes, «＋ Añadir otra…» crea una opción nueva sin salir del formulario.
+- Proveedor: la ficha va por apartados plegables: dispositivos comprados, documentos (para adjuntar) y un apartado por tipo (facturas de compra primero, luego garantías, contratos…). Solo se ven los que tienen algo. Cada documento lleva en su caja «Equipos…», guardar copia y quitar.
+- Garantías, contratos y demás documentos del proveedor se ligan a varios equipos y salen en la ficha de cada uno.
+- Préstamos: hoja de préstamo para firmar (al crear el préstamo o desde su ficha), que se guarda en la pestaña Préstamos («Hojas de préstamo firmadas»), en el usuario y en el equipo. Condiciones propias en Ajustes → Empresa.
+- Préstamos: el calendario muestra «Usuario · Equipo» en lugar del número de serie, y los apartados de la derecha se pueden plegar.
+- Préstamos: el mismo día de la devolución se envía un recordatorio por correo a IT y, si está activado, al usuario (además del aviso diario si se pasa la fecha).
+
 ## 2.6.0 (2026-12-24)
 
 - Hoja de entrega y devolución: se elige el tipo de documento con el que se guarda (los de Ajustes → Desplegables). Propone la entrega, el anexo si la persona ya tiene alguna, o la devolución.
