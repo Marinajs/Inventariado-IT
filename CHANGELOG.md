@@ -3,6 +3,12 @@
 Numeración `MAYOR.MENOR.PARCHE`: parche para arreglos, menor para funciones nuevas, mayor para cambios incompatibles.
 El apartado de cada versión es lo que verán los usuarios en «Ayuda → Acerca de».
 
+## 2.6.0 (2026-12-24)
+
+- Hoja de entrega y devolución: se elige el tipo de documento con el que se guarda (los de Ajustes → Desplegables). Propone la entrega, el anexo si la persona ya tiene alguna, o la devolución.
+- Devolución: salen todos los equipos de la persona; los que no devuelve quedan tachados en la hoja. De cada equipo devuelto se indica si vuelve bien, con daños o si le falta algo, con su nota, que queda también en el historial del equipo.
+- Los equipos que vuelven con daños pasan a «Reparación» en lugar de «Disponible» (se puede desmarcar). Nota general al final de la hoja.
+
 ## 2.5.0 (2026-12-24)
 
 - Facturas de compra: la factura que se adjunta en el proveedor se liga a los equipos de esa compra. Desde el proveedor («🔗 Equipos…»), seleccionando varios activos («🧾 Factura…») o en la edición de un activo. Sale en la ficha del activo, en el proveedor y en el Excel.

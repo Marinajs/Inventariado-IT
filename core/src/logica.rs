@@ -427,7 +427,9 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
             let activos: Vec<i64> = arg(a, "activos")?;
             let html: String = arg(a, "html")?;
             let fecha = hoy();
-            let titulo = if tipo == "devolucion" { "Hoja de devolución" } else { "Hoja de entrega" };
+            // el tipo de documento lo elige quien hace la hoja (Ajustes → Desplegables); si no, el de siempre
+            let documento: String = opt::<String>(a, "documento")?.map(|d| d.trim().to_string()).unwrap_or_default();
+            let titulo = if !documento.is_empty() { documento.as_str() } else if tipo == "devolucion" { "Hoja de devolución" } else { "Hoja de entrega" };
             let archivo = st.escribir_archivo("hoja.html", html.as_bytes())?;
             st.con(|c| {
                 let tx = c.transaction()?;

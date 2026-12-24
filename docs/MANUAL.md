@@ -58,6 +58,15 @@ La factura se adjunta en el proveedor (**Gestión financiera → Proveedores →
 
 La factura sale en la ficha del activo (se abre con un clic), en la tabla de compras del proveedor (con cuántos equipos lleva cada factura) y en el Excel de activos. Si se cambia el proveedor de un equipo, pierde la factura del anterior; si se borra la factura, los equipos se quedan sin ella. Solo lo ve y lo cambia quien tiene el permiso de Gestión financiera.
 
+### Hojas de entrega y devolución
+
+Desde la ficha del usuario («✍️ Hoja de entrega», «Hoja de devolución»), desde un equipo o seleccionando varios en Activos. Se firman en pantalla con el dedo, el ratón o el lápiz.
+
+- **Tipo de documento:** se elige en el desplegable (la lista es la de Ajustes → Desplegables → Tipos de documento). Se propone solo: la entrega, el **anexo** si la persona ya tiene alguna hoja de entrega, o la devolución. Con ese tipo se guarda en Documentos.
+- **Devolución:** salen todos los equipos que tiene. Los que no devuelve se desmarcan y salen **tachados** en la hoja («No lo devuelve»). De cada uno que devuelve se marca cómo vuelve, **Bien**, **Con daños** o **Falta algo**, con una nota (obligatoria si no está bien), que queda también en el historial del equipo.
+- Los devueltos se quitan al usuario y pasan a «Disponible»; los que vuelven con daños, a **«Reparación»** (se puede desmarcar).
+- Abajo hay una **nota general** que se imprime en la hoja.
+
 ### Equipos de préstamo
 
 Marca la casilla «Equipo de préstamo» en el activo (o selecciona varios en la lista y pulsa «🔁 De préstamo…»). Llevan la etiqueta **PRE**, tienen su filtro en Activos y son los únicos que aparecen al crear un préstamo; la casilla «Mostrar también los demás equipos Disponibles» permite prestar otro en un caso puntual.

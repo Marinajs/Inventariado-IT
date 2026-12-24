@@ -291,3 +291,11 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
   #app, #pantalla, .capa, #toasts, #tip { display: none !important; }
   #imprimir { display: block !important; }
 }
+
+/* hoja de devolución: lo que no se devuelve, tachado; lo que sí, con cómo vuelve */
+.hoja-eq.tachado .nom { text-decoration: line-through; opacity: .55; }
+.hoja-eq.tachado .thumb, .hoja-eq.tachado img { opacity: .45; }
+.vuelta { flex-basis: 100%; display: flex; gap: 6px; align-items: center; margin: 8px 0 2px 26px; }
+.vuelta .chip { margin: 0; cursor: pointer; flex: none; }
+.vuelta .chip.on { color: #fff; }
+.vuelta input { min-width: 0; }
