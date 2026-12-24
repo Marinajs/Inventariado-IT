@@ -31,14 +31,14 @@ En la consola web del servidor (solo Súper Admin):
 - **Usuarios locales**: usuario y contraseña propios del inventario (Argon2). El primer Súper Admin se crea desde el propio servidor (`https://localhost:8443/admin`).
 - **Directorio Activo** (se activa también desde Ajustes en la app): detecta el dominio y sus controladores, uno o varios, LDAP / StartTLS / LDAPS, DN base, cuenta de servicio de solo lectura y dominio NetBIOS.
   - **Grupos → rol**: se listan los grupos de seguridad del dominio; cada uno (por nombre o DN, también anidados) da un rol: Súper Admin, Admin o Usuario (con las casillas que se elijan). Quien no está en ningún grupo no entra.
-  - **Ajuste por usuario**: a una cuenta del AD se le pueden fijar los permisos a mano (en la consola o en la ficha del usuario, pestaña «Acceso y permisos»).
+  - **Ajuste por usuario**: a una cuenta del AD se le pueden fijar los permisos a mano (en la consola o en la app, Ajustes → Quién entra en la app).
   - **Acceso con Windows (SSO)**: el cliente usa la sesión de Windows (Negotiate: Kerberos, o NTLM si se conecta por IP) y no pide contraseña. Requiere el servidor en el dominio.
   - **Sincronización**: cada X minutos crea y actualiza las fichas de usuario de una OU (o filtro LDAP) con nombre, correo, departamento, cargo y teléfono. Las cuentas deshabilitadas pasan a baja **sin tocar sus equipos** (queda en el histórico) y se reactivan si se vuelven a habilitar.
 - Puerto HTTPS, certificado (autofirmado propio o PEM de la CA de la empresa), duración de las sesiones, sesiones abiertas, copias de seguridad diarias y registro.
 
 ## Permisos (como Snipe-IT)
 
-El acceso se da desde la ficha de usuario, pestaña **Acceso y permisos** (solo quien tiene «Ajustes»):
+El acceso se da en **Ajustes → Quién entra en la app**, y solo lo puede dar, quitar o cambiar un **Súper Admin** (nadie cambia el suyo propio):
 
 - **Súper Admin**: todo.
 - **Admin**: crear y editar fichas de activos y usuarios, asignar, adjuntar, ver gráficas y exportar a Excel. Sin licencias, finanzas (tampoco ve precios ni proveedores en las fichas), préstamos, borrar, importar, histórico general ni ajustes.

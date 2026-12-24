@@ -300,7 +300,7 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
             })
         }
         "guardar_acceso" => {
-            exige(op, "ajustes")?;
+            // solo el Súper Admin da, quita o cambia accesos (lo comprueba guardar_acceso)
             guardar_acceso(st, op, a)
         }
         "guardar_config" => {
@@ -359,6 +359,36 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
                 Ok(json!(id))
             })
         }
+        // Varios equipos de una compra a la vez: les pone (o quita) la factura y el proveedor de esa factura.
+        "ligar_factura" => {
+            exige(op, "finanzas")?;
+            exige(op, "activos_crear")?;
+            let fid: Option<i64> = opt(a, "factura_id")?;
+            let activos: Vec<i64> = arg(a, "activos")?;
+            st.con(|c| {
+                let tx = c.transaction()?;
+                let prov: Option<i64> = match fid {
+                    Some(f) => Some(
+                        tx.query_row("SELECT entidad_id FROM adjuntos WHERE id=? AND entidad='proveedor'", [f], |r| r.get(0))
+                            .map_err(|_| Fallo("Esa factura ya no existe en el proveedor".into()))?,
+                    ),
+                    None => None,
+                };
+                let mut n = 0;
+                for id in activos {
+                    let mut m = serde_json::Map::new();
+                    m.insert("id".into(), json!(id));
+                    m.insert("factura_id".into(), json!(fid));
+                    if let Some(p) = prov {
+                        m.insert("proveedor_id".into(), json!(p));
+                    }
+                    db::guardar(&tx, op, db::spec("activos")?, m, &k, None)?;
+                    n += 1;
+                }
+                tx.commit()?;
+                Ok(json!(n))
+            })
+        }
         "eliminar_adjunto" => {
             exige(op, "adjuntar")?;
             let id: i64 = arg(a, "id")?;
@@ -370,6 +400,7 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
                 }
                 let eid = f.get("entidad_id").and_then(|v| v.as_i64()).unwrap_or(0);
                 c.execute("DELETE FROM adjuntos WHERE id=?", [id])?;
+                c.execute("UPDATE activos SET factura_id=NULL WHERE factura_id=?", [id])?;
                 let (x, y) = ap(&s("entidad"), eid);
                 db::log(c, &op.nombre, &s("entidad"), eid, x, y, "Adjunto", &format!("Quitado el adjunto «{}»", s("nombre")))?;
                 let arch = s("archivo");
@@ -504,6 +535,9 @@ pub fn contar_superadmins(c: &Connection) -> R<i64> {
 /// Da, cambia o quita el acceso de una ficha. Cuentas locales: usuario + contraseña.
 /// Cuentas del AD: `manual` = permisos fijados a mano (si no, se calculan con los grupos en cada inicio de sesión).
 pub fn guardar_acceso(st: &Estado, op: &Operador, a: &Value) -> R<Value> {
+    if op.rol != "superadmin" {
+        return fallo("Solo el Súper Admin puede dar, quitar o cambiar accesos y permisos");
+    }
     let pid: i64 = arg(a, "persona_id")?;
     let login: Option<String> = opt::<String>(a, "login")?.map(|l| l.trim().to_string()).filter(|l| !l.is_empty());
     let password: Option<String> = opt::<String>(a, "password")?.filter(|p| !p.is_empty());

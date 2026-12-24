@@ -1,5 +1,6 @@
 // Ajustes (Súper Admin): empresa, correo de avisos, categorías, accesos, servidor y copias.
 import { panelAd, activarAd } from './ajustes-ad.js';
+import { ROL, dialogoAcceso } from './accesos.js';
 import { D, acc, inv, $, $$, esc, on, toast, modal, confirmar, pedir, form, leerForm, fotoPick, activarFoto, dialogo, nomPersona, avatar, opcionesPersonas, PALETA, conAcceso, puede, opciones, simLibres, elegirIcono } from './core.js';
 
 export function render(el) {
@@ -12,7 +13,7 @@ export function render(el) {
   }
   const c = D.cfg;
   const accesos = (D.t.personas || []).filter(p => conAcceso(p)).sort((a, b) => nomPersona(a).localeCompare(nomPersona(b)));
-  const ROL = { superadmin: 'Súper Admin', admin: 'Admin', personalizado: 'Usuario' };
+
   el.innerHTML = `<div class="cabecera"><div><h1>Ajustes</h1><div class="sub">Se guardan en el servidor: valen para todos los puestos</div></div></div>
   <div class="charts" style="grid-template-columns:repeat(auto-fill,minmax(480px,1fr))">
     <div class="panel"><div class="ph"><h3>🏢 Empresa y hojas de entrega</h3></div><div class="pb"><div class="form" id="f-emp">
@@ -42,9 +43,9 @@ export function render(el) {
 
     ${panelSim()}
 
-    <div class="panel"><div class="ph"><h3>🔑 Quién entra en la app</h3><button class="btn sm right" id="n-acc">＋ Dar acceso…</button></div><div class="pb lista">
-      ${accesos.map(p => `<div class="item click" data-p="${p.id}">${avatar(p)}<div class="grow"><b>${esc(nomPersona(p))}</b><div class="small muted">${p.origen === 'ad' ? `Directorio Activo «${esc(p.ad_sam || '')}»${p.permisos_manual ? ' · permisos a mano' : ' · por grupos'}` : `Usuario local «${esc(p.login)}»`}${p.activo ? '' : ' · de baja (no puede entrar)'}</div></div><span class="tag">${ROL[p.rol] || p.rol}</span>${p.rol !== 'superadmin' ? `<span class="small muted">${JSON.parse(p.permisos || '[]').length} permisos</span>` : ''}</div>`).join('')}
-      <p class="small muted">Los permisos se ponen en la ficha de cada usuario, pestaña «Acceso y permisos». Se puede dar acceso a mano (usuario local) o por los grupos del Directorio Activo.</p></div></div>
+    ${D.op.rol === 'superadmin' ? `<div class="panel"><div class="ph"><h3>🔑 Quién entra en la app</h3><button class="btn sm right" id="n-acc">＋ Dar acceso…</button></div><div class="pb lista">
+      ${accesos.map(p => { const [rl, rc] = ROL[p.rol] || [p.rol, '#6b7280']; return `<div class="item click" data-p="${p.id}" title="Cambiar su acceso y permisos">${avatar(p)}<div class="grow"><b>${esc(nomPersona(p))}</b><div class="small muted">${p.origen === 'ad' ? `Directorio Activo «${esc(p.ad_sam || '')}»${p.permisos_manual ? ' · permisos a mano' : ' · por grupos'}` : `Usuario local «${esc(p.login)}»`}${p.activo ? '' : ' · de baja (no puede entrar)'}</div></div><span class="badge" style="background:${rc}1c;color:${rc}">${esc(rl)}</span>${p.rol !== 'superadmin' ? `<span class="small muted">${JSON.parse(p.permisos || '[]').length} permisos</span>` : ''}</div>`; }).join('')}
+      <p class="small muted">Pulsa en una persona para cambiar su rol, sus permisos o su contraseña. Solo el Súper Admin da y cambia accesos. Se puede dar acceso a mano (usuario local) o por los grupos del Directorio Activo.</p></div></div>` : ''}
 
     ${D.op.rol === 'superadmin' ? panelAd() : ''}
 
@@ -77,13 +78,15 @@ export function render(el) {
     if (v.sim_total !== null && (v.sim_total < 0 || !Number.isInteger(v.sim_total))) return toast('El número de tarjetas debe ser un entero', 'error');
     await guardar({ sim_total: v.sim_total ?? '', ...(D.t.proveedores ? { sim_proveedor_id: v.sim_proveedor_id ?? '' } : {}) });
   };
-  on(el, '[data-p]', 'click', (e, i) => acc.abrirPersona(+i.dataset.p, 'acceso'));
-  $('#n-acc', el).onclick = () => {
+  on(el, '[data-p]', 'click', (e, i) => dialogoAcceso(+i.dataset.p));
+  $('#n-acc', el)?.addEventListener('click', () => {
+    // solo las fichas activas que aún no entran en la app
+    const sin = (D.t.personas || []).filter(p => p.activo && !conAcceso(p)).sort((a, b) => nomPersona(a).localeCompare(nomPersona(b), 'es'));
     modal({
-      titulo: 'Dar acceso a la app', ancho: 480, cuerpo: `<label class="f"><span>Ficha de usuario</span><select id="sel-p">${opcionesPersonas('', { vacia: '— Elige —' })}</select></label><p class="small muted">Si la persona no tiene ficha, créala antes en «Fichas de usuario».</p>`,
-      botones: [{ t: 'Cancelar' }, { t: 'Continuar', cls: 'pri', fn: (m) => { const v = +m.body.querySelector('#sel-p').value; if (!v) return false; setTimeout(() => acc.abrirPersona(v, 'acceso'), 30); } }],
+      titulo: 'Dar acceso a la app', ancho: 480, cuerpo: `<label class="f"><span>Ficha de usuario</span><select id="sel-p"><option value="">— Elige —</option>${sin.map(p => `<option value="${p.id}">${esc(nomPersona(p))}${p.departamento ? ' · ' + esc(p.departamento) : ''}</option>`).join('')}</select></label><p class="small muted">Salen las fichas que todavía no entran en la app. Si la persona no tiene ficha, créala antes en «Fichas de usuario».</p>`,
+      botones: [{ t: 'Cancelar' }, { t: 'Continuar', cls: 'pri', fn: (m) => { const v = +m.body.querySelector('#sel-p').value; if (!v) return false; setTimeout(() => dialogoAcceso(v), 30); } }],
     });
-  };
+  });
   inv('estado').then(e => { const c = $('#carpeta', el); if (c) c.textContent = e.servidor || ''; });
   $('#consola', el).onclick = () => inv('abrir_consola').catch(e => toast(e.message, 'error'));
   $('#cambiar', el).onclick = async () => {
@@ -182,7 +185,7 @@ function activarDesplegables(el) {
         ${crear ? `<button class="mini" data-mover="-1" ${i ? '' : 'disabled'} title="Subir">▲</button><button class="mini" data-mover="1" ${i < fs.length - 1 ? '' : 'disabled'} title="Bajar">▼</button><button class="mini" data-renombrar title="Cambiar el texto">✏️</button>` : ''}
         ${quitar ? '<button class="mini" data-quitar title="Quitar de la lista">🗑</button>' : ''}</div>`; }).join('') || '<div class="muted small">La lista está vacía.</div>'}</div>
       ${crear && fuera.length ? `<div class="aviso-lista"><span class="grow">${fuera.length === 1 ? 'Hay 1 valor' : `Hay ${fuera.length} valores`} en las fichas que no está${fuera.length === 1 ? '' : 'n'} en la lista (escritos a mano, del Directorio Activo o de un Excel): <i>${fuera.slice(0, 4).map(esc).join(', ')}${fuera.length > 4 ? '…' : ''}</i></span><button class="btn sm" id="op-usados">＋ Añadirlos</button></div>` : ''}
-      ${!crear && !quitar ? '<p class="small muted">Para cambiar las listas hace falta el permiso «Desplegables» en Acceso y permisos.</p>' : ''}`;
+      ${!crear && !quitar ? '<p class="small muted">Para cambiar las listas hace falta el permiso «Desplegables»: lo da el Súper Admin en Ajustes → Quién entra en la app.</p>' : ''}`;
     const inp = $('#op-nueva', z);
     const add = async () => {
       const v = inp.value.trim(); if (!v) return inp.focus();

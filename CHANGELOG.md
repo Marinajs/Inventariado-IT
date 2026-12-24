@@ -3,6 +3,13 @@
 Numeración `MAYOR.MENOR.PARCHE`: parche para arreglos, menor para funciones nuevas, mayor para cambios incompatibles.
 El apartado de cada versión es lo que verán los usuarios en «Ayuda → Acerca de».
 
+## 2.5.0 (2026-12-24)
+
+- Facturas de compra: la factura que se adjunta en el proveedor se liga a los equipos de esa compra. Desde el proveedor («🔗 Equipos…»), seleccionando varios activos («🧾 Factura…») o en la edición de un activo. Sale en la ficha del activo, en el proveedor y en el Excel.
+- Accesos y permisos: se dan y se cambian solo en Ajustes → «Quién entra en la app», y solo el Súper Admin. La ficha de usuario ya no tiene la pestaña «Acceso y permisos».
+- Tarjetas SIM: botón «📊 Excel» para exportar todas las líneas con su PIN, PUK y código de desbloqueo, o importarlas. Ya no tiene buscador propio: se usa el de arriba, que también abre la lista filtrada.
+- Al borrar un proveedor se borran también sus documentos.
+
 ## 2.4.0 (2026-12-24)
 
 - Activos y Fichas de usuario ya no tienen buscador propio: se usa el de arriba (`Ctrl+K`). Con varios resultados, «Ver todo lo que coincide» abre la lista filtrada.

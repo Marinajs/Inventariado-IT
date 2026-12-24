@@ -8,7 +8,7 @@ const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct
 
 export function render(el, arg) {
   // acceso directo desde otra pestaña: {sub: 'importar' | 'exportar', ver: conjunto que sale marcado}
-  if (arg?.sub) { sub = arg.sub; if (arg.ver) { EX.ver = arg.ver; EX.marcados = new Set([arg.ver]); } destPref = arg.ver || null; arg.sub = null; }
+  if (arg?.sub) { sub = arg.sub; if (arg.ver) { EX.ver = arg.ver; EX.marcados = new Set([arg.ver]); } destPref = arg.ver || null; if (arg.codigos) { EX.conCodigos = arg.ver; delete EX.cols[arg.ver]; } arg.sub = null; }
   const subs = [...(puede('datos') ? [['graficas', '📊 Gráficas']] : []), ...(puede('exportar') ? [['exportar', '⬇️ Exportar a Excel']] : []), ...(puede('importar') ? [['importar', '⬆️ Importar desde Excel']] : [])];
   if (!subs.find(s => s[0] === sub)) sub = subs[0]?.[0];
   el.innerHTML = `<div class="cabecera"><div><h1>Datos</h1><div class="sub">Gráficas del inventario y Excel de entrada y salida</div></div></div>
@@ -121,7 +121,7 @@ function conjuntos() {
       ['persona', 'Asignado a', a => nomPersona(persona(a.persona_id))], ['p_usuario', 'Usuario (dominio)', a => persona(a.persona_id)?.usuario], ['p_dpto', 'Departamento', a => persona(a.persona_id)?.departamento],
       ['ubicacion', 'Ubicación'], ['fecha_alta', 'Fecha de alta', a => fecha(a.fecha_alta)], ['ticket', 'Ticket Freshdesk'], ['prestamo', 'Equipo de préstamo', a => a.prestamo ? 'Sí' : 'No'],
       ...(D.t.sims ? [['lineas', 'Líneas SIM', a => simsDeActivo(a.id).map(s => telefono(s.numero)).join('; ')]] : []),
-      ...(fin ? [['proveedor', 'Proveedor', a => proveedor(a.proveedor_id)?.nombre], ['fecha_compra', 'Fecha de compra', a => fecha(a.fecha_compra)], ['precio', 'Precio (€)'], ['garantia_hasta', 'Garantía hasta', a => fecha(a.garantia_hasta)]] : []),
+      ...(fin ? [['proveedor', 'Proveedor', a => proveedor(a.proveedor_id)?.nombre], ['factura', 'Factura', a => D.ix.adjuntos?.get(a.factura_id)?.nombre], ['fecha_compra', 'Fecha de compra', a => fecha(a.fecha_compra)], ['precio', 'Precio (€)'], ['garantia_hasta', 'Garantía hasta', a => fecha(a.garantia_hasta)]] : []),
       ['notas', 'Notas'], ['extras', 'Campos extra', a => ext(a.extras)]] },
     personas: { l: '👥 Usuarios', filas: () => D.t.personas || [], cols: [
       ['nombre', 'Nombre'], ['apellidos', 'Apellidos'], ['usuario', 'Usuario'], ['email', 'Correo'], ['telefono', 'Teléfono'], ['departamento', 'Departamento'], ['cargo', 'Cargo'], ['ubicacion', 'Ubicación'],
@@ -146,7 +146,8 @@ const EX = { marcados: new Set(['activos']), cols: {}, ver: 'activos', est: '', 
 
 function exportar(c) {
   const cs = conjuntos();
-  for (const [k, v] of Object.entries(cs)) if (!EX.cols[k]) EX.cols[k] = new Set(v.cols.filter(x => !x[3]).map(x => x[0]));
+  // los códigos (PIN, PUK…) salen desmarcados, salvo si se viene del botón Excel de Tarjetas SIM
+  for (const [k, v] of Object.entries(cs)) if (!EX.cols[k]) EX.cols[k] = new Set(v.cols.filter(x => !x[3] || EX.conCodigos === k).map(x => x[0]));
   if (!cs[EX.ver]) EX.ver = 'activos';
   c.innerHTML = `<div style="display:grid;grid-template-columns:300px 1fr;gap:16px;align-items:start">
     <div class="panel"><div class="ph"><h3>1 · ¿Qué quieres sacar?</h3></div><div class="pb lista">${Object.entries(cs).map(([k, v]) => `<div class="item click" data-ver="${k}" style="${EX.ver === k ? 'border-color:var(--primary);background:var(--primary-2)' : ''}"><input type="checkbox" data-mk="${k}" ${EX.marcados.has(k) ? 'checked' : ''} style="width:16px;height:16px"><b class="grow">${v.l}</b><span class="small muted">${v.filas ? v.filas().length : ''}</span></div>`).join('')}

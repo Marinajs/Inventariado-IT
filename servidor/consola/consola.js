@@ -159,7 +159,7 @@ async function vUsuarios() {
     <div class="panel">
       <p class="muted" style="margin-top:0">Personas que pueden entrar en la app: usuarios locales (con contraseña del inventario) y cuentas del Directorio Activo.
       A las cuentas del AD se les da el rol según sus grupos en cada inicio de sesión, salvo que aquí se fijen a mano.
-      Para dar acceso local a una ficha que ya existe, usa la pestaña <b>Acceso y permisos</b> de la ficha en la app.</p>
+      Para dar acceso local a una ficha que ya existe, usa en la app <b>Ajustes → Quién entra en la app → ＋ Dar acceso…</b>.</p>
       <input id="buscar" placeholder="Buscar…" style="max-width:280px;margin-bottom:10px">
       <table id="tabla"><thead><tr><th>Nombre</th><th>Cuenta</th><th>Rol</th><th>Permisos</th><th>Último acceso</th><th></th></tr></thead><tbody></tbody></table>
     </div>`;

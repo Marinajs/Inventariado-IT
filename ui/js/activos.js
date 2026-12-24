@@ -6,6 +6,7 @@ import {
 } from './core.js';
 import { tabAdjuntos, tabHistorial, dialogoAsignar, dialogoEstado, pestañas, adjuntosDe } from './comunes.js';
 import { hojaEntrega } from './hoja.js';
+import { opcionesFacturas, enlaceFactura, abrirFactura, dialogoFactura } from './facturas.js';
 
 const F = { cat: new Set(), est: new Set(), pre: false, q: '', vista: localStorage.vistaActivos || 'tabla', orden: { k: 'codigo', dir: -1 }, sel: new Set() };
 
@@ -113,6 +114,7 @@ function barraSel(el) {
   b.innerHTML = `<b>${F.sel.size} seleccionados</b>
     ${puede('asignar') ? '<button class="btn sm" data-b="asignar">👤 Asignar…</button><button class="btn sm" data-b="estado">🎨 Cambiar estado…</button><button class="btn sm" data-b="hoja">✍️ Hoja de entrega…</button>' : ''}
     ${puede('activos_crear') ? '<button class="btn sm" data-b="pre" title="Marcar o desmarcar como equipos de préstamo">🔁 De préstamo…</button>' : ''}
+    ${puede('activos_crear') && puede('finanzas') ? '<button class="btn sm" data-b="factura" title="Ligar a la factura de compra del proveedor">🧾 Factura…</button>' : ''}
     <button class="btn sm" data-b="qr">🏷️ Etiquetas QR</button><a class="right small" data-b="nada">Quitar selección</a>`;
   b.onclick = async (e) => {
     const k = e.target.closest('[data-b]')?.dataset.b; if (!k) return;
@@ -126,6 +128,7 @@ function barraSel(el) {
     }
     if (k === 'qr') etiquetas(ids);
     if (k === 'pre') marcarPrestamo(ids, () => { F.sel.clear(); pintarLista(el); });
+    if (k === 'factura') dialogoFactura(ids, () => { F.sel.clear(); pintarLista(el); });
   };
 }
 
@@ -159,7 +162,7 @@ export function abrirActivo(id, tabInicial) {
     const datos = [
       ['Código', a.codigo && `<span class="mono">${esc(a.codigo)}</span>`], ['Categoría', a.categoria_id && tagCat(a.categoria_id)], ['Marca', esc(a.marca)], ['Modelo', esc(a.modelo)],
       ['Nº de serie', a.serial && `<span class="mono">${esc(a.serial)}</span>`], ['Ubicación', esc(a.ubicacion)], ['Fecha de alta', fecha(a.fecha_alta)], ['Ticket Freshdesk', ticketHTML(a.ticket)],
-      ['Proveedor', pr && `<a data-prov="${pr.id}">${esc(pr.nombre)}</a>`], ['Fecha de compra', fecha(a.fecha_compra)], ['Precio', euros(a.precio)], ['Garantía hasta', garantia],
+      ['Proveedor', pr && `<a data-prov="${pr.id}">${esc(pr.nombre)}</a>`], ['Factura', enlaceFactura(a)], ['Fecha de compra', fecha(a.fecha_compra)], ['Precio', euros(a.precio)], ['Garantía hasta', garantia],
       ...extras(a.extras).filter(x => x.v).map(x => [esc(x.l || 'Dato'), esc(x.v)]),
     ].filter(d => d[1]);
     const prestamos = (D.t.prestamos || []).filter(x => x.activo_id === id);
@@ -197,6 +200,7 @@ export function abrirActivo(id, tabInicial) {
     if (e.target.id === 'ver-foto') return verImagen(fotoURL(a.foto));
     const per = e.target.closest('[data-persona]'); if (per) return acc.abrirPersona(+per.dataset.persona);
     const prov = e.target.closest('[data-prov]'); if (prov) return acc.abrirProveedor?.(+prov.dataset.prov);
+    const fac = e.target.closest('[data-factura]'); if (fac) return abrirFactura(fac.dataset.factura);
     const pr = e.target.closest('[data-prest]'); if (pr) return acc.abrirPrestamo?.(+pr.dataset.prest, pintar);
     const sm = e.target.closest('[data-sim]'); if (sm) return acc.abrirSim?.(+sm.dataset.sim);
     const k = e.target.closest('[data-a]')?.dataset.a; if (!k) return;
@@ -234,7 +238,7 @@ export function formActivo(id = null, plantilla = null, alGuardar = null) {
     { n: 'fecha_alta', l: 'Fecha de alta', t: 'date' }, { n: 'ticket', l: 'Nº ticket Freshdesk', ph: 'Ej.: 4521' },
     { n: 'ubicacion', l: 'Ubicación', c: 'c2', t: 'lista', lista: 'ubicacion', vacia: '— Sin ubicación —' },
     { t: 'html', c: 'c2', html: `<label class="check" style="height:100%;padding-top:20px" title="Solo los equipos de préstamo salen al crear un préstamo"><input type="checkbox" name="prestamo" ${a.prestamo ? 'checked' : ''}> 🔁 Equipo de préstamo</label>` },
-    ...(fin ? [{ t: 'grupo', l: 'Compra' }, { n: 'proveedor_id', l: 'Proveedor', t: 'proveedor' }, { n: 'fecha_compra', l: 'Fecha de compra', t: 'date' }, { n: 'precio', l: 'Precio (€)', t: 'number', step: '0.01' }, { n: 'garantia_hasta', l: 'Garantía hasta', t: 'date' }] : []),
+    ...(fin ? [{ t: 'grupo', l: 'Compra' }, { n: 'proveedor_id', l: 'Proveedor', t: 'proveedor' }, { t: 'html', c: 'c3', html: `<label class="f"><span>Factura de la compra (documento del proveedor)</span><select id="fa-fac">${opcionesFacturas(a.proveedor_id, a.factura_id)}</select></label>` }, { n: 'fecha_compra', l: 'Fecha de compra', t: 'date' }, { n: 'precio', l: 'Precio (€)', t: 'number', step: '0.01' }, { n: 'garantia_hasta', l: 'Garantía hasta', t: 'date' }] : []),
     { t: 'grupo', l: 'Foto y notas' },
     { t: 'html', c: 'c2', html: fotoPick(a.foto, cat(a.categoria_id).icono || '📷') },
     { n: 'notas', l: 'Notas', t: 'textarea', c: 'c2' },
@@ -246,10 +250,14 @@ export function formActivo(id = null, plantilla = null, alGuardar = null) {
     botones: [{ t: 'Cancelar' }, ...(!id ? [{ t: 'Guardar y crear otro', fn: (mm) => guardar(mm, true) }] : []), { t: 'Guardar', cls: 'pri', fn: (mm) => guardar(mm, false) }],
   });
   const foto = activarFoto(m.body);
+  // la factura es un documento del proveedor elegido
+  const selProv = m.body.querySelector('[name=proveedor_id]'), selFac = m.body.querySelector('#fa-fac');
+  selProv?.addEventListener('change', () => { selFac.innerHTML = opcionesFacturas(selProv.value, null); });
   activarExtras(m.body);
   async function guardar(mm, otro) {
     const v = leerForm(mm.body, defs); if (!v) return false;
     v.extras = leerExtras(mm.body);
+    if (selFac) v.factura_id = +selFac.value || null;
     const f = await foto.subir();
     if (f !== undefined) v.foto = f; else if (!id && plantilla?.foto) v.foto = plantilla.foto;
     if (id) v.id = id;
@@ -260,7 +268,7 @@ export function formActivo(id = null, plantilla = null, alGuardar = null) {
     toast(id ? 'Activo guardado' : 'Activo creado');
     await acc.refrescar();
     alGuardar?.();
-    if (otro) { setTimeout(() => formActivo(null, { categoria_id: v.categoria_id, marca: v.marca, modelo: v.modelo, proveedor_id: v.proveedor_id, fecha_compra: v.fecha_compra, precio: v.precio, estado: 'Disponible', fecha_alta: v.fecha_alta, ticket: v.ticket, ubicacion: v.ubicacion, prestamo: v.prestamo }), 50); }
+    if (otro) { setTimeout(() => formActivo(null, { categoria_id: v.categoria_id, marca: v.marca, modelo: v.modelo, proveedor_id: v.proveedor_id, factura_id: v.factura_id, fecha_compra: v.fecha_compra, precio: v.precio, estado: 'Disponible', fecha_alta: v.fecha_alta, ticket: v.ticket, ubicacion: v.ubicacion, prestamo: v.prestamo }), 50); }
     else if (!id) setTimeout(() => abrirActivo(nid), 50);
   }
 }

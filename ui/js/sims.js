@@ -15,13 +15,16 @@ const MODOS = [
   ['libre', '📭 Sin asignar', (s) => !s.activo_id && !s.persona_id],
 ];
 
-export function render(el) {
+export function render(el, arg) {
+  // desde la búsqueda de arriba: «Ver todo lo que coincide en Tarjetas SIM»
+  if (arg && 'q' in arg) { F.q = arg.q; F.modo = 'todas'; F.dpto = ''; delete arg.q; }
   el.innerHTML = `<div class="cabecera"><div><h1>Tarjetas SIM</h1><div class="sub">Cada línea va en un equipo y el equipo dice quién la tiene. Si no va en ningún equipo, se asigna a un usuario.</div></div>
-    <div class="right row"><input type="search" id="fs-q" placeholder="Buscar número, ICC, equipo o usuario…" value="${esc(F.q)}" style="width:280px">
+    <div class="right row">${puede('exportar') || puede('importar') ? '<button class="btn" id="fs-excel" title="Exportar las líneas con sus PIN y PUK, o importarlas">📊 Excel</button>' : ''}
       <button class="btn pri" id="nueva">＋ Nueva línea</button></div></div>
     ${cabeceraStock()}
     <div class="row" style="align-items:flex-start;gap:12px"><div class="chips grow" id="fs-modo"></div><select id="fs-d" style="width:230px;flex:none" title="Departamento del usuario de la línea"></select></div><div id="lista"></div>`;
-  $('#fs-q', el).addEventListener('input', (e) => { F.q = e.target.value; pintar(el); });
+  on(el, '[data-fq]', 'click', () => { F.q = ''; pintar(el); });
+  $('#fs-excel', el)?.addEventListener('click', () => modal({ titulo: '📊 Tarjetas SIM en Excel', ancho: 480, cuerpo: '<p style="margin-top:0">Saca todas las líneas a un Excel con su equipo, usuario, PIN, PUK y código de desbloqueo, o importa una lista de líneas (las que ya existen, por número, se actualizan).</p><p class="small muted">🔒 El Excel lleva los códigos sin cifrar: guárdalo en un sitio seguro.</p>', botones: [{ t: 'Cancelar' }, ...(puede('exportar') ? [{ t: '⬇️ Exportar líneas', fn: () => acc.ir('datos', { sub: 'exportar', ver: 'sims', codigos: true }) }] : []), ...(puede('importar') ? [{ t: '⬆️ Importar líneas', cls: 'pri', fn: () => acc.ir('datos', { sub: 'importar', ver: 'sims' }) }] : [])] }));
   $('#fs-d', el).addEventListener('change', (e) => { F.dpto = e.target.value; pintar(el); });
   $('#nueva', el).onclick = () => formSim();
   $('#ir-ajustes', el)?.addEventListener('click', () => acc.ir('ajustes'));
@@ -49,7 +52,7 @@ function cabeceraStock() {
 function pintar(el) {
   const ss = D.t.sims || [];
   const t = norm(F.q.trim());
-  $('#fs-modo', el).innerHTML = MODOS.map(([k, l, f]) => `<span class="chip ${F.modo === k ? 'on' : ''}" data-modo="${k}" style="${F.modo === k ? 'background:var(--side)' : ''}">${l} <span class="n">${ss.filter(f).length}</span></span>`).join('');
+  $('#fs-modo', el).innerHTML = (F.q ? `<span class="chip on" data-fq title="Quitar la búsqueda" style="background:var(--primary)">🔎 «${esc(F.q)}» ✕</span>` : '') + MODOS.map(([k, l, f]) => `<span class="chip ${F.modo === k ? 'on' : ''}" data-modo="${k}" style="${F.modo === k ? 'background:var(--side)' : ''}">${l} <span class="n">${ss.filter(f).length}</span></span>`).join('');
   const filtro = MODOS.find(m => m[0] === F.modo)[2];
   // departamento: el de la ficha del usuario que tiene la línea
   const dptoDe = (s) => persona(simPersonaId(s))?.departamento || '';

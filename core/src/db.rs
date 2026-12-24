@@ -97,6 +97,7 @@ fn migrar(c: &Connection) -> R<()> {
         ("personas", "ad_baja", "INTEGER DEFAULT 0"),
         ("activos", "prestamo", "INTEGER DEFAULT 0"),
         ("categorias", "sim", "INTEGER DEFAULT 0"),
+        ("activos", "factura_id", "INTEGER"), // adjunto (factura) del proveedor con el que se compró
     ];
     for (tabla, col, tipo) in NUEVAS {
         let cols: Vec<String> = c.prepare(&format!("PRAGMA table_info({tabla})"))?.query_map([], |r| r.get::<_, String>(1))?.collect::<Result<_, _>>()?;
@@ -312,7 +313,7 @@ pub const SPECS: &[Spec] = &[
     Spec { tabla: "categorias", cols: &["nombre", "icono", "color", "orden", "sim"], ver: "", guardar: "ajustes", eliminar: "ajustes", entidad: "categoría", tiempos: false },
     Spec {
         tabla: "activos",
-        cols: &["codigo", "nombre", "categoria_id", "marca", "modelo", "serial", "foto", "fecha_alta", "estado", "ticket", "proveedor_id", "fecha_compra", "precio", "garantia_hasta", "ubicacion", "notas", "persona_id", "extras", "prestamo"],
+        cols: &["codigo", "nombre", "categoria_id", "marca", "modelo", "serial", "foto", "fecha_alta", "estado", "ticket", "proveedor_id", "fecha_compra", "precio", "garantia_hasta", "ubicacion", "notas", "persona_id", "extras", "prestamo", "factura_id"],
         ver: "",
         guardar: "activos_crear",
         eliminar: "activos_eliminar",
@@ -383,7 +384,7 @@ pub fn listar(c: &Connection, op: &Operador, sp: &Spec, k: &[u8; 32]) -> R<Vec<F
         match sp.tabla {
             "personas" => {
                 f.remove("pass_hash");
-                if !op.puede("ajustes") {
+                if op.rol != "superadmin" {
                     f.remove("permisos");
                 }
             }
@@ -391,6 +392,7 @@ pub fn listar(c: &Connection, op: &Operador, sp: &Spec, k: &[u8; 32]) -> R<Vec<F
                 f.remove("precio");
                 f.remove("proveedor_id");
                 f.remove("fecha_compra");
+                f.remove("factura_id");
             }
             _ => {}
         }
@@ -400,6 +402,35 @@ pub fn listar(c: &Connection, op: &Operador, sp: &Spec, k: &[u8; 32]) -> R<Vec<F
         }
     }
     Ok(v)
+}
+
+/// La factura de un activo es un adjunto de su proveedor: sin proveedor se toma el de la factura,
+/// y si se cambia de proveedor, la factura del anterior se suelta.
+fn preparar_factura(c: &Connection, d: &mut Fila, viejo: Option<&Fila>) -> R<()> {
+    let id_de = |v: Option<&Value>| v.and_then(|x| x.as_i64().or_else(|| x.as_str().and_then(|s| s.trim().parse().ok())));
+    let prov_viejo = id_de(viejo.and_then(|v| v.get("proveedor_id")));
+    let prov = if d.contains_key("proveedor_id") { id_de(d.get("proveedor_id")) } else { prov_viejo };
+    if d.contains_key("factura_id") {
+        let Some(fid) = id_de(d.get("factura_id")) else {
+            d.insert("factura_id".into(), Value::Null);
+            return Ok(());
+        };
+        let de: Option<i64> = c
+            .query_row("SELECT entidad_id FROM adjuntos WHERE id=? AND entidad='proveedor'", [fid], |r| r.get(0))
+            .optional()?;
+        let Some(p) = de else { return fallo("Esa factura ya no existe en el proveedor") };
+        match prov {
+            None => {
+                d.insert("proveedor_id".into(), json!(p));
+            }
+            Some(x) if x != p => return fallo("La factura es de otro proveedor"),
+            _ => {}
+        }
+        d.insert("factura_id".into(), json!(fid));
+    } else if d.contains_key("proveedor_id") && prov != prov_viejo && id_de(viejo.and_then(|v| v.get("factura_id"))).is_some() {
+        d.insert("factura_id".into(), Value::Null);
+    }
+    Ok(())
 }
 
 /// Inserta o actualiza una fila (dentro de una transacción ya abierta) y deja rastro en el histórico.
@@ -413,10 +444,11 @@ pub fn guardar(c: &Connection, op: &Operador, sp: &Spec, mut d: Fila, k: &[u8; 3
 
     if sp.tabla == "activos" {
         if !op.puede("finanzas") {
-            for k in ["precio", "proveedor_id", "fecha_compra"] {
+            for k in ["precio", "proveedor_id", "fecha_compra", "factura_id"] {
                 d.remove(k);
             }
         }
+        preparar_factura(c, &mut d, viejo.as_ref())?;
         let persona_nueva = d.contains_key("persona_id").then(|| norm(d.get("persona_id")));
         if let Some(p) = &persona_nueva {
             if *p != antes("persona_id") && !op.puede("asignar") {
@@ -531,6 +563,8 @@ pub fn guardar(c: &Connection, op: &Operador, sp: &Spec, mut d: Fila, k: &[u8; 3
                         "activo_id" => "equipo".to_string(),
                         "prestamo" => "equipo de préstamo".to_string(),
                         "icc" => "ICC".to_string(),
+                        "factura_id" => "factura".to_string(),
+                        "proveedor_id" => "proveedor".to_string(),
                         x => x.replace('_', " "),
                     });
                 }
@@ -601,9 +635,10 @@ pub fn eliminar(c: &Connection, op: &Operador, sp: &Spec, id: i64) -> R<Vec<Stri
             ent_adj = Some("persona");
         }
         "proveedores" => {
-            c.execute("UPDATE activos SET proveedor_id=NULL WHERE proveedor_id=?", [id])?;
+            c.execute("UPDATE activos SET proveedor_id=NULL, factura_id=NULL WHERE proveedor_id=?", [id])?;
             c.execute("UPDATE licencias SET proveedor_id=NULL WHERE proveedor_id=?", [id])?;
             c.execute("UPDATE gastos SET proveedor_id=NULL WHERE proveedor_id=?", [id])?;
+            ent_adj = Some("proveedor"); // sus facturas y documentos se van con él
         }
         "categorias" => {
             let n: i64 = c.query_row("SELECT COUNT(*) FROM activos WHERE categoria_id=?", [id], |r| r.get(0))?;
@@ -860,6 +895,46 @@ mod pruebas {
         drop(c);
         let c = abrir(&dir).unwrap();
         assert_eq!(c.query_row("SELECT sim FROM categorias WHERE nombre='Móvil'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        drop(c);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn factura_del_proveedor() {
+        let (c, dir) = base();
+        let p1 = alta(&c, "proveedores", json!({"nombre": "Dell"})).unwrap();
+        let p2 = alta(&c, "proveedores", json!({"nombre": "HP"})).unwrap();
+        let doc = |p: i64| {
+            c.execute("INSERT INTO adjuntos(entidad,entidad_id,nombre,archivo,tipo) VALUES('proveedor',?,'f.pdf','x','Factura')", [p]).unwrap();
+            c.last_insert_rowid()
+        };
+        let (f1, f2) = (doc(p1), doc(p2));
+        let fac = |id: i64| c.query_row("SELECT factura_id, proveedor_id FROM activos WHERE id=?", [id], |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<i64>>(1)?))).unwrap();
+        // sin proveedor: se toma el de la factura
+        let a = alta(&c, "activos", json!({"nombre": "Portátil", "factura_id": f1})).unwrap();
+        assert_eq!(fac(a), (Some(f1), Some(p1)));
+        // factura de otro proveedor: no
+        assert!(alta(&c, "activos", json!({"id": a, "proveedor_id": p1, "factura_id": f2})).is_err());
+        // cambiar de proveedor suelta la factura del anterior
+        alta(&c, "activos", json!({"id": a, "proveedor_id": p2})).unwrap();
+        assert_eq!(fac(a), (None, Some(p2)));
+        alta(&c, "activos", json!({"id": a, "factura_id": f2})).unwrap();
+        assert_eq!(fac(a), (Some(f2), Some(p2)));
+        // un documento que no es de un proveedor no vale
+        c.execute("INSERT INTO adjuntos(entidad,entidad_id,nombre,archivo) VALUES('activo',?,'foto.jpg','y')", [a]).unwrap();
+        assert!(alta(&c, "activos", json!({"id": a, "factura_id": c.last_insert_rowid()})).is_err());
+        // sin permiso de finanzas no se ve ni se cambia
+        let mut op = Operador::sistema();
+        op.rol = "admin".into();
+        op.permisos = vec!["activos_crear".into()];
+        guardar(&c, &op, spec("activos").unwrap(), json!({"id": a, "factura_id": null}).as_object().unwrap().clone(), &[7; 32], None).unwrap();
+        assert_eq!(fac(a).0, Some(f2));
+        let lista = listar(&c, &op, spec("activos").unwrap(), &[7; 32]).unwrap();
+        assert!(!lista[0].contains_key("factura_id"));
+        // al borrar el proveedor, el equipo se queda sin proveedor ni factura y sus documentos se van
+        eliminar(&c, &Operador::sistema(), spec("proveedores").unwrap(), p2).unwrap();
+        assert_eq!(fac(a), (None, None));
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM adjuntos WHERE entidad='proveedor' AND entidad_id=?", [p2], |r| r.get::<_, i64>(0)).unwrap(), 0);
         drop(c);
         let _ = std::fs::remove_dir_all(dir);
     }

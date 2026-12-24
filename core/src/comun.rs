@@ -50,7 +50,7 @@ pub const PERMISOS: &[(&str, &str)] = &[
     ("historico", "Histórico general de movimientos"),
     ("desplegables_crear", "Desplegables: añadir y cambiar opciones (Ajustes)"),
     ("desplegables_eliminar", "Desplegables: quitar opciones (Ajustes)"),
-    ("ajustes", "Ajustes, categorías, correo y permisos de usuarios"),
+    ("ajustes", "Ajustes, categorías y correo (los accesos solo los da el Súper Admin)"),
 ];
 
 /// Lo que puede hacer un «Admin» recién llegado (becario, alguien nuevo en plantilla).

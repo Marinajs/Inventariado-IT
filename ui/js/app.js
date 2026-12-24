@@ -269,6 +269,7 @@ function buscar() {
   const verEn = (k, l, i) => `<div class="res" data-ver="${k}" data-q="${esc(q.value.trim())}"><span class="thumb">${i}</span><div class="grow"><b>Ver todo lo que coincide en ${l}</b><div class="small muted">La lista se filtra con «${esc(q.value.trim())}»</div></div></div>`;
   if (as.length > 1) items.push(verEn('activos', 'Activos', '💻'));
   if (ps.length > 1) items.push(verEn('personas', 'Fichas de usuario', '👥'));
+  if (ss.length > 1) items.push(verEn('sims', 'Tarjetas SIM', '📶'));
   res.innerHTML = items.length ? items.join('') : '<div class="muted" style="padding:10px">Sin resultados</div>';
   sel = 0; marcar();
   res.classList.remove('hidden');
