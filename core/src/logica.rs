@@ -267,6 +267,11 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
                 let v = st.con(|c| db::filas(c, "SELECT * FROM historico WHERE entidad IN ('línea SIM','sim') AND entidad_id=? ORDER BY id DESC LIMIT ?", &[SV::Integer(sid), SV::Integer(lim)]))?;
                 return Ok(json!(v));
             }
+            if let Some(iid) = opt::<i64>(a, "impresora_id")? {
+                exige(op, "impresoras")?;
+                let v = st.con(|c| db::filas(c, "SELECT * FROM historico WHERE entidad='impresora' AND entidad_id=? ORDER BY id DESC LIMIT ?", &[SV::Integer(iid), SV::Integer(lim)]))?;
+                return Ok(json!(v));
+            }
             let v = st.con(|c| match (aid, pid, ent) {
                 (Some(x), _, _) => db::filas(c, "SELECT * FROM historico WHERE activo_id=? ORDER BY id DESC LIMIT ?", &[SV::Integer(x), SV::Integer(lim)]),
                 (_, Some(x), _) => db::filas(c, "SELECT * FROM historico WHERE persona_id=? ORDER BY id DESC LIMIT ?", &[SV::Integer(x), SV::Integer(lim)]),
@@ -337,10 +342,13 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
             let eid: i64 = arg(a, "entidad_id")?;
             let nombre: String = arg(a, "nombre")?;
             let tipo: String = opt(a, "tipo")?.unwrap_or_default();
+            if entidad == "impresora" {
+                exige(op, "impresoras")?;
+            }
             if entidad == "sim" {
                 exige(op, "sims")?;
             }
-            if !["activo", "persona", "proveedor", "licencia", "prestamo", "gasto", "sim"].contains(&entidad.as_str()) {
+            if !["activo", "persona", "proveedor", "licencia", "prestamo", "gasto", "sim", "impresora"].contains(&entidad.as_str()) {
                 return fallo("Destino de adjunto no válido");
             }
             let bytes = decodificar(&arg::<String>(a, "datos")?)?;
@@ -505,6 +513,10 @@ pub fn despachar(st: &Estado, op: &Operador, cmd: &str, a: &Value) -> R<Value> {
             exige(op, "prestamos")?;
             ampliar_prestamo(st, op, arg(a, "id")?, arg(a, "hasta")?)?;
             Ok(Value::Null)
+        }
+        "comprobar_impresoras" => {
+            exige(op, "impresoras")?;
+            Ok(json!(comprobar_impresoras(st)?))
         }
         "procesar_ahora" => {
             let (x, y) = procesar_prestamos(st, true)?;
@@ -955,4 +967,83 @@ pub fn excel(hojas: &[Hoja]) -> R<Vec<u8>> {
         ws.autofit();
     }
     Ok(wb.save_to_buffer()?)
+}
+
+// ================= impresoras =================
+
+/// «http://192.168.1.50:8080/» → ("192.168.1.50", Some(8080)).
+fn host_de(ip: &str) -> Option<(String, Option<u16>)> {
+    let s = ip.trim();
+    let s = s.split_once("://").map(|x| x.1).unwrap_or(s);
+    let s = s.split(['/', '?', '#']).next().unwrap_or("").trim();
+    if s.is_empty() {
+        return None;
+    }
+    match s.rsplit_once(':') {
+        Some((h, p)) if !h.contains(':') => Some((h.to_string(), p.parse().ok())),
+        _ => Some((s.to_string(), None)),
+    }
+}
+
+/// ¿Contesta en la red? Se prueba por los puertos de impresión y de su página de configuración
+/// (no hace falta ser administrador, como con el ping).
+fn responde(host: &str, puerto: Option<u16>) -> bool {
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::time::Duration;
+    let mut puertos: Vec<u16> = puerto.into_iter().collect();
+    puertos.extend([9100, 80, 443, 631, 515]);
+    puertos.dedup();
+    puertos.iter().any(|p| {
+        format!("{host}:{p}")
+            .to_socket_addrs()
+            .ok()
+            .and_then(|mut a| a.next())
+            .is_some_and(|a| TcpStream::connect_timeout(&a, Duration::from_millis(1200)).is_ok())
+    })
+}
+
+/// Comprueba a la vez qué impresoras (no dadas de baja) responden y lo apunta. Devuelve cuántas responden.
+pub fn comprobar_impresoras(st: &Estado) -> R<usize> {
+    let lista: Vec<(i64, String)> = st.con(|c| {
+        Ok(c.prepare("SELECT id, ip FROM impresoras WHERE COALESCE(ip,'')<>'' AND COALESCE(estado,'')<>'Baja'")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?)
+    })?;
+    // sin la base de datos bloqueada: cada impresora en su hilo
+    let hilos: Vec<_> = lista
+        .into_iter()
+        .map(|(id, ip)| std::thread::spawn(move || (id, host_de(&ip).is_some_and(|(h, p)| responde(&h, p)))))
+        .collect();
+    let res: Vec<(i64, bool)> = hilos.into_iter().filter_map(|h| h.join().ok()).collect();
+    let ahora = ahora();
+    st.con(|c| {
+        let tx = c.transaction()?;
+        for (id, ok) in &res {
+            tx.execute(
+                "UPDATE impresoras SET red_ok=?, red_comprobado=?, red_visto=CASE WHEN ? THEN ? ELSE red_visto END WHERE id=?",
+                params![*ok as i64, ahora, *ok, ahora, id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(res.iter().filter(|x| x.1).count())
+    })
+}
+
+#[cfg(test)]
+mod pruebas_impresoras {
+    use super::*;
+    #[test]
+    fn direccion_de_la_impresora() {
+        assert_eq!(host_de(" 192.168.1.50 "), Some(("192.168.1.50".into(), None)));
+        assert_eq!(host_de("http://192.168.1.50:8080/conf"), Some(("192.168.1.50".into(), Some(8080))));
+        assert_eq!(host_de("https://impresora1/"), Some(("impresora1".into(), None)));
+        assert_eq!(host_de(""), None);
+    }
+    #[test]
+    fn responde_si_hay_algo_escuchando() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let p = l.local_addr().unwrap().port();
+        assert!(responde("127.0.0.1", Some(p)));
+        assert!(!responde("nombre-que-no-existe.invalid", None));
+    }
 }

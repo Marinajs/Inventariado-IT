@@ -142,3 +142,21 @@ export function dialogoEquiposDoc(id) {
     } catch (e) { toast(e.message, 'error'); return false; }
   }
 }
+/** Icono de un documento según su tipo (el mismo en el proveedor y en la ficha del equipo). */
+export function iconoDoc(d) {
+  const t = norm(d?.tipo || '');
+  if (esFactura(d)) return '🧾';
+  if (/garant/.test(t)) return '🛡️';
+  if (/contrat/.test(t)) return '📝';
+  if (/presupuest|oferta/.test(t)) return '💰';
+  if (/albar/.test(t)) return '📦';
+  if (/entrega|devoluc|prestamo|hoja/.test(t)) return '✍️';
+  return '📄';
+}
+/** Nombre corto del tipo: «DOCUMENTO - Entrega de equipos» → «Entrega de equipos». */
+export const tipoCorto = (d) => esFactura(d) ? 'Factura' : (d?.tipo || 'Documento').replace(/^documento\s*-\s*/i, '');
+/** Chips de los documentos de un equipo: su factura y lo ligado (garantía, contrato…). Al pasar el ratón, el nombre. */
+export function chipsDocs(a) {
+  const ds = [factura(a.factura_id), ...docsDeActivo(a.id)].filter(Boolean);
+  return ds.map(d => `<a class="doc-chip" data-factura="${d.id}" data-tip="${esc(tipoCorto(d))}: ${esc(d.nombre)}">${iconoDoc(d)} ${esc(tipoCorto(d))}</a>`).join('');
+}

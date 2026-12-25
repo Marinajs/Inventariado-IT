@@ -28,13 +28,14 @@ Los dos instaladores están en la [última versión publicada](https://github.co
 | Fichas de usuario | Personas, equipos asignados, hojas firmadas y baja guiada |
 | Préstamos | Calendario de préstamos con avisos por correo |
 | Tarjetas SIM | Líneas de teléfono: equipo y usuario de cada una, PIN, PUK, contrato y tarjetas libres |
+| Impresoras | Impresoras por departamento: IP con enlace a su configuración, color o B/N, sede y servidor de drivers, si responden en la red y su contrato |
 | Gestión financiera | Presupuestos, costes, proveedores y licencias |
 | Datos | Gráficas, exportar a Excel e importar |
 | Histórico | Todos los movimientos |
-| Ajustes | Empresa, correo, tipos de activo, desplegables, tarjetas SIM, accesos, Directorio Activo y servidor |
+| Ajustes | Empresa, correo, tipos de activo, desplegables, tarjetas SIM, sedes de las impresoras, accesos, Directorio Activo y servidor |
 | Ayuda | Versiones instaladas, actualizaciones y este manual |
 
-Cada persona ve solo las pestañas para las que tiene permiso. El buscador de arriba (`Ctrl+K`) busca en equipos, personas y números de teléfono desde cualquier sitio. Con varios resultados, «Ver todo lo que coincide» abre Activos, Fichas de usuario o Tarjetas SIM con la lista filtrada; la etiqueta 🔎 con la búsqueda la quita. Si una pantalla tiene muchos datos, se desplaza con la rueda del ratón.
+Cada persona ve solo las pestañas para las que tiene permiso. El buscador de arriba (`Ctrl+K`) busca en equipos, personas, números de teléfono e impresoras desde cualquier sitio. Con varios resultados, «Ver todo lo que coincide» abre Activos, Fichas de usuario, Tarjetas SIM o Impresoras con la lista filtrada; la etiqueta 🔎 con la búsqueda la quita. Si una pantalla tiene muchos datos, se desplaza con la rueda del ratón.
 
 ### Tarjetas SIM
 
@@ -48,11 +49,30 @@ Cada persona ve solo las pestañas para las que tiene permiso. El buscador de ar
 - La lista tiene la columna **Dpto.** (el departamento del usuario de la línea) y un filtro por departamento.
 - El botón **«📊 Excel»** de la pestaña saca todas las líneas a un Excel con su equipo, usuario, PIN, PUK y código de desbloqueo ya marcados (el archivo lleva los códigos sin cifrar: guárdalo en un sitio seguro), o importa una lista de líneas.
 
+### Impresoras
+
+- Cada impresora lleva su departamento o zona, marca, modelo, nº de serie, tipo (multifunción, láser…), si imprime en **color o B/N**, su **IP**, la **sede** y el nombre con el que está compartida en el servidor de impresión.
+- Pinchando en la IP se abre en el navegador su página de configuración.
+- **Drivers**: en **Ajustes → Impresoras** se indica cada sede con su servidor de impresión (p. ej. `\\servidor`). La pestaña lo muestra arriba, y cada ficha da la ruta completa (`\\servidor\nombre`) con 📋 para copiarla. Pegada en Ejecutar (Win+R), instala la impresora.
+- **¿Responde?** El punto verde o rojo dice si la impresora contesta en la red. El servidor lo comprueba solo cada 5 minutos (por los puertos de impresión y de su página web: no hace falta ping). **🔄 Comprobar red** lo hace al momento. Si una impresora activa no responde, sale un aviso en Inicio.
+- **Contrato**: proveedor, si es de renting, cuota al mes y fin de contrato. En los 60 días antes de que termine, sale un aviso en Inicio. El contrato y otros documentos se adjuntan en su ficha. Las impresoras salen también en la ficha de su proveedor.
+- Una impresora que ya no se usa se pone en estado **Baja**: deja de comprobarse y sale aparte, en el filtro «De baja».
+- **📊 Excel** exporta la lista o importa una. Las que ya existen, por IP o nº de serie, se actualizan. El color se reconoce si la columna dice «Color» o «B/N».
+- Se necesita el permiso **Impresoras**.
+
+### Hardware de los equipos
+
+- En los ordenadores, portátiles, móviles, tablets y servidores, la ficha tiene la pestaña **🧩 Hardware**: sistema operativo y versión, procesador (CPU), memoria RAM y disco(s), por ejemplo «M.2 NVMe 512 GB + HDD 1 TB». Se rellenan en el formulario del equipo, apartado Hardware. Los periféricos (monitores, teclados…) no lo muestran.
+- En la lista de Activos sale el icono del sistema junto al nombre: 🪟 Windows, 🍎 macOS, 🤖 Android, 📱 iOS, 🐧 Linux. Al pasar el ratón se ven el sistema, la CPU y la RAM.
+- El buscador de Activos encuentra también por sistema, procesador o memoria.
+- Los sistemas operativos son un desplegable de **Ajustes → Desplegables**.
+- En Excel salen como columnas y se pueden importar. Los discos se escriben, por ejemplo, «SSD 512 GB + HDD 1 TB».
+
 ### Documentos del proveedor
 
 La ficha del proveedor va por apartados que se abren y cierran pinchando en el título (se recuerda cómo los dejaste): **Dispositivos comprados**, **Documentos** (aquí se elige el tipo y se adjunta) y debajo un apartado por cada tipo de documento que tenga: primero **Facturas de compra** y luego los demás (Garantía, Contratos…) en el orden de Ajustes → Desplegables. Solo salen los apartados que tienen algo; si no hay nada, solo se ve Documentos.
 
-Cada documento tiene en su misma caja **«🔗 Equipos…»**, **💾** (guardar una copia) y **🗑** (quitar). Una garantía o un contrato se puede ligar a varios equipos: sale en la ficha de cada uno, con su tipo, y queda en el historial.
+Cada documento tiene en su misma caja **«🔗 Equipos…»**, **💾** (guardar una copia) y **🗑** (quitar). Una garantía o un contrato se puede ligar a varios equipos: sale en la ficha de cada uno, con su tipo, y queda en el historial. En «Dispositivos comprados», la columna **Documentos** muestra con su icono todos los de cada equipo (🧾 factura, 🛡️ garantía, 📝 contrato…). Al pasar el ratón se ve el nombre, y al pincharlo se abre.
 
 ### Facturas de compra
 

@@ -166,10 +166,11 @@ async fn ejecutar(dir: PathBuf, servicio: bool, parar: impl std::future::Future<
     Ok(())
 }
 
-/// Tareas periódicas: préstamos (cada 10 min), sincronización del AD, copia diaria y actualizaciones.
+/// Tareas periódicas: préstamos (cada 10 min), impresoras en la red (cada 5 min), sincronización del AD, copia diaria y actualizaciones.
 async fn tareas(app: Arc<App>) {
     let mut ultima_prestamos: Option<Instant> = None;
     let mut ultima_sync: Option<Instant> = None;
+    let mut ultima_impresoras: Option<Instant> = None;
     let mut act: Option<tokio::task::JoinHandle<()>> = None;
     loop {
         if ultima_prestamos.is_none_or(|t| t.elapsed() >= Duration::from_secs(600)) {
@@ -179,6 +180,13 @@ async fn tareas(app: Arc<App>) {
                 Ok(Ok((a, e))) if a + e > 0 => registro::info(&format!("Préstamos: {a} activados, {e} avisos enviados")),
                 Ok(Err(e)) => registro::error(&format!("Préstamos: {}", e.0)),
                 _ => {}
+            }
+        }
+        if ultima_impresoras.is_none_or(|t| t.elapsed() >= Duration::from_secs(300)) {
+            ultima_impresoras = Some(Instant::now());
+            let st = app.st.clone();
+            if let Ok(Err(e)) = tokio::task::spawn_blocking(move || logica::comprobar_impresoras(&st)).await {
+                registro::error(&format!("Impresoras: {}", e.0));
             }
         }
         let cfg = ad::Config::leer(&app.st);

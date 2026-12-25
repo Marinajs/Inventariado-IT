@@ -42,6 +42,7 @@ pub const PERMISOS: &[(&str, &str)] = &[
     ("adjuntar", "Adjuntar y quitar documentos"),
     ("prestamos", "Préstamo de equipos"),
     ("sims", "Líneas y tarjetas SIM (con PIN, PUK y código de desbloqueo)"),
+    ("impresoras", "Impresoras"),
     ("finanzas", "Gestión financiera (proveedores, presupuestos, costes, precios)"),
     ("licencias", "Licencias con usuario y contraseña"),
     ("datos", "Gráficas"),

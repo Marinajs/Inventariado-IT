@@ -50,12 +50,18 @@ CREATE TABLE IF NOT EXISTS sims(
   id INTEGER PRIMARY KEY, numero TEXT NOT NULL, icc TEXT, activo_id INTEGER, persona_id INTEGER, desbloqueo_enc TEXT,
   pin_enc TEXT, puk_enc TEXT, fecha_alta TEXT, notas TEXT, extras TEXT, creado TEXT, modificado TEXT);
 CREATE INDEX IF NOT EXISTS sims_activo ON sims(activo_id);
+CREATE TABLE IF NOT EXISTS impresoras(
+  id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, departamento TEXT, marca TEXT, modelo TEXT, serial TEXT, tipo TEXT,
+  color INTEGER DEFAULT 0, ip TEXT, sede TEXT, cola TEXT, proveedor_id INTEGER, estado TEXT DEFAULT 'Activa',
+  renting INTEGER DEFAULT 0, cuota REAL, contrato_fin TEXT, notas TEXT, extras TEXT,
+  red_ok INTEGER, red_comprobado TEXT, red_visto TEXT, creado TEXT, modificado TEXT);
 "#;
 
 /// Listas de los desplegables que se editan en Ajustes.
 pub const LISTAS: &[(&str, &str)] = &[
     ("documento", "Tipos de documento"),
     ("marca", "Marcas"),
+    ("so", "Sistemas operativos"),
     ("ubicacion", "Ubicaciones y plantas"),
     ("departamento", "Departamentos"),
     ("cargo", "Cargos"),
@@ -101,6 +107,11 @@ fn migrar(c: &Connection) -> R<()> {
         ("activos", "factura_id", "INTEGER"), // adjunto (factura) del proveedor con el que se compró
         ("prestamos", "aviso_dia", "TEXT"), // recordatorio del día de devolución ya enviado
         ("adjuntos", "equipos", "TEXT"), // documentos del proveedor (garantía, contrato…) ligados a equipos: [ids]
+        ("activos", "so", "TEXT"), // hardware (2.8): sistema operativo, versión, CPU, RAM y discos ([{t, c}])
+        ("activos", "so_version", "TEXT"),
+        ("activos", "cpu", "TEXT"),
+        ("activos", "ram", "TEXT"),
+        ("activos", "discos", "TEXT"),
     ];
     for (tabla, col, tipo) in NUEVAS {
         let cols: Vec<String> = c.prepare(&format!("PRAGMA table_info({tabla})"))?.query_map([], |r| r.get::<_, String>(1))?.collect::<Result<_, _>>()?;
@@ -110,7 +121,25 @@ fn migrar(c: &Connection) -> R<()> {
     }
     c.execute_batch("CREATE INDEX IF NOT EXISTS personas_adsam ON personas(ad_sam COLLATE NOCASE); CREATE INDEX IF NOT EXISTS personas_adguid ON personas(ad_guid);")?;
     iniciar_opciones(c)?;
-    iniciar_marcas(c)
+    iniciar_marcas(c)?;
+    iniciar_sistemas(c)
+}
+
+/// La primera vez (2.8.0) llena la lista de sistemas operativos con los habituales.
+fn iniciar_sistemas(c: &Connection) -> R<()> {
+    if !cfg(c, "sistemas_iniciados").is_empty() {
+        return Ok(());
+    }
+    let tx = c.unchecked_transaction()?;
+    let n: i64 = tx.query_row("SELECT COUNT(*) FROM opciones WHERE lista='so'", [], |r| r.get(0))?;
+    if n == 0 {
+        for (i, v) in ["Windows 11", "Windows 10", "macOS", "Android", "iOS", "iPadOS", "Linux", "ChromeOS"].iter().enumerate() {
+            tx.execute("INSERT INTO opciones(lista,valor,orden) VALUES('so',?,?)", params![v, i as i64])?;
+        }
+    }
+    tx.execute("INSERT OR REPLACE INTO config(clave,valor) VALUES('sistemas_iniciados','1')", [])?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// La primera vez rellena los desplegables con lo de siempre y con lo que ya se había escrito a mano.
@@ -346,7 +375,7 @@ pub const SPECS: &[Spec] = &[
     Spec { tabla: "categorias", cols: &["nombre", "icono", "color", "orden", "sim"], ver: "", guardar: "ajustes", eliminar: "ajustes", entidad: "categoría", tiempos: false },
     Spec {
         tabla: "activos",
-        cols: &["codigo", "nombre", "categoria_id", "marca", "modelo", "serial", "foto", "fecha_alta", "estado", "ticket", "proveedor_id", "fecha_compra", "precio", "garantia_hasta", "ubicacion", "notas", "persona_id", "extras", "prestamo", "factura_id"],
+        cols: &["codigo", "nombre", "categoria_id", "marca", "modelo", "serial", "foto", "fecha_alta", "estado", "ticket", "proveedor_id", "fecha_compra", "precio", "garantia_hasta", "ubicacion", "notas", "persona_id", "extras", "prestamo", "factura_id", "so", "so_version", "cpu", "ram", "discos"],
         ver: "",
         guardar: "activos_crear",
         eliminar: "activos_eliminar",
@@ -381,6 +410,15 @@ pub const SPECS: &[Spec] = &[
         guardar: "sims",
         eliminar: "sims",
         entidad: "línea SIM",
+        tiempos: true,
+    },
+    Spec {
+        tabla: "impresoras",
+        cols: &["nombre", "departamento", "marca", "modelo", "serial", "tipo", "color", "ip", "sede", "cola", "proveedor_id", "estado", "renting", "cuota", "contrato_fin", "notas", "extras"],
+        ver: "impresoras",
+        guardar: "impresoras",
+        eliminar: "impresoras",
+        entidad: "impresora",
         tiempos: true,
     },
     Spec { tabla: "opciones", cols: &["lista", "valor", "orden"], ver: "", guardar: "desplegables_crear", eliminar: "desplegables_eliminar", entidad: "opción de desplegable", tiempos: false },
@@ -505,6 +543,9 @@ pub fn guardar(c: &Connection, op: &Operador, sp: &Spec, mut d: Fila, k: &[u8; 3
             d.insert("fecha_alta".into(), json!(hoy()));
         }
     }
+    if sp.tabla == "impresoras" && viejo.is_none() && norm(d.get("estado")).is_empty() {
+        d.insert("estado".into(), json!("Activa"));
+    }
     if sp.tabla == "personas" && viejo.is_none() {
         if norm(d.get("fecha_alta")).is_empty() {
             d.insert("fecha_alta".into(), json!(hoy()));
@@ -563,6 +604,11 @@ pub fn guardar(c: &Connection, op: &Operador, sp: &Spec, mut d: Fila, k: &[u8; 3
         c.execute("UPDATE activos SET codigo=? || printf('%04d', id) WHERE id=?", params![pre, nuevo_id])?;
     }
 
+    // con otra IP, lo que se sabía de la red ya no vale
+    if sp.tabla == "impresoras" && viejo.as_ref().is_some_and(|v| norm(v.get("ip")) != norm(d.get("ip"))) && d.contains_key("ip") {
+        c.execute("UPDATE impresoras SET red_ok=NULL, red_comprobado=NULL, red_visto=NULL WHERE id=?", [nuevo_id])?;
+    }
+
     // ---- histórico ----
     let ahora_f = fila(c, sp.tabla, nuevo_id)?.unwrap_or_default();
     let nom = etiqueta(sp, &ahora_f);
@@ -597,6 +643,14 @@ pub fn guardar(c: &Connection, op: &Operador, sp: &Spec, mut d: Fila, k: &[u8; 3
                         "prestamo" => "equipo de préstamo".to_string(),
                         "icc" => "ICC".to_string(),
                         "factura_id" => "factura".to_string(),
+                        "ip" => "IP".to_string(),
+                        "so" => "sistema operativo".to_string(),
+                        "so_version" => "versión del sistema".to_string(),
+                        "cpu" => "CPU".to_string(),
+                        "ram" => "RAM".to_string(),
+                        "color" => "color o B/N".to_string(),
+                        "cola" => "cola de impresión".to_string(),
+                        "contrato_fin" => "fin de contrato".to_string(),
                         "proveedor_id" => "proveedor".to_string(),
                         x => x.replace('_', " "),
                     });
@@ -644,6 +698,9 @@ pub fn eliminar(c: &Connection, op: &Operador, sp: &Spec, id: i64) -> R<Vec<Stri
         }
         "sims" => {
             ent_adj = Some("sim");
+        }
+        "impresoras" => {
+            ent_adj = Some("impresora");
         }
         "personas" => {
             if id == op.id {
@@ -771,9 +828,10 @@ fn preparar_opcion(c: &Connection, d: &mut Fila, id: Option<i64>, viejo: Option<
 fn renombrar_opcion(c: &Connection, lista: &str, antes: &str, ahora: &str) -> R<()> {
     let sitios: &[(&str, &str)] = match lista {
         "documento" => &[("adjuntos", "tipo")],
-        "marca" => &[("activos", "marca")],
+        "marca" => &[("activos", "marca"), ("impresoras", "marca")],
+        "so" => &[("activos", "so")],
         "ubicacion" => &[("activos", "ubicacion"), ("personas", "ubicacion")],
-        "departamento" => &[("personas", "departamento")],
+        "departamento" => &[("personas", "departamento"), ("impresoras", "departamento")],
         "cargo" => &[("personas", "cargo")],
         _ => &[],
     };
@@ -850,6 +908,26 @@ mod pruebas {
         let n = alta(&c, "opciones", json!({"lista": "ubicacion", "valor": "Planta 2"})).unwrap();
         let (o1, o2): (i64, i64) = c.query_row("SELECT (SELECT orden FROM opciones WHERE id=?1), (SELECT orden FROM opciones WHERE id=?2)", [id, n], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert!(o2 > o1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn impresoras_activas_y_la_red_se_olvida_al_cambiar_la_ip() {
+        let (c, dir) = base();
+        let m = alta(&c, "opciones", json!({"lista": "marca", "valor": "Kyocera"})).unwrap();
+        let i = alta(&c, "impresoras", json!({"nombre": "Kyocera ECOSYS P3055dn", "marca": "Kyocera", "ip": "10.0.0.5", "color": 0})).unwrap();
+        assert_eq!(texto(&c, "SELECT estado FROM impresoras WHERE id=?", i).as_deref(), Some("Activa"));
+        c.execute("UPDATE impresoras SET red_ok=1, red_visto='2026-12-25 10:00:00' WHERE id=?", [i]).unwrap();
+        // otro cambio no toca lo de la red; otra IP sí
+        alta(&c, "impresoras", json!({"id": i, "notas": "Almacén"})).unwrap();
+        assert_eq!(texto(&c, "SELECT CAST(red_ok AS TEXT) FROM impresoras WHERE id=?", i).as_deref(), Some("1"));
+        alta(&c, "impresoras", json!({"id": i, "ip": "10.0.0.6"})).unwrap();
+        assert_eq!(texto(&c, "SELECT CAST(red_ok AS TEXT) FROM impresoras WHERE id=?", i), None);
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM historico WHERE entidad='impresora' AND entidad_id=? AND detalle LIKE '%IP%'", [i], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+        // renombrar la marca la cambia también en las impresoras
+        alta(&c, "opciones", json!({"id": m, "valor": "KYOCERA"})).unwrap();
+        assert_eq!(texto(&c, "SELECT marca FROM impresoras WHERE id=?", i).as_deref(), Some("KYOCERA"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -312,3 +312,34 @@ details.plegable > summary .right .btn { cursor: pointer; }
 .secciones { display: flex; flex-direction: column; gap: 12px; }
 .secciones > .panel > .ph h3 { margin: 0; }
 .caja-btn { gap: 6px; flex: none; }
+
+/* ---------- impresoras ---------- */
+.punto-red { width: 11px; height: 11px; border-radius: 50%; background: var(--c); display: inline-block; flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent); }
+.punto-red.mal { animation: latido 1.6s ease-in-out infinite; }
+@keyframes latido { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--c) 8%, transparent); } }
+.badge-color { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 20px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.badge-color.color { background: linear-gradient(90deg, #06b6d41f, #d946ef1f, #facc151f); color: #a21caf; }
+.badge-color.bn { background: #1f29370f; color: #374151; }
+.thumb.imp { background: #0d948812; border-color: #0d948833; }
+.thumb.imp.color { background: linear-gradient(135deg, #06b6d422, #d946ef22, #facc1522); border-color: #d946ef33; }
+.ficha-foto.imp-foto { width: 120px; height: 120px; font-size: 54px; background: #0d948812; border-color: #0d948844; }
+.ficha-foto.imp-foto.color { background: linear-gradient(135deg, #06b6d422, #d946ef22, #facc1522); border-color: #d946ef44; }
+a.ip { font-size: 12.5px; white-space: nowrap; }
+td.centro, th.centro { text-align: center; width: 28px; }
+tr.apagada td { opacity: .55; }
+/* documentos de un equipo en una sola celda */
+.docs-celda { display: flex; flex-wrap: wrap; gap: 4px; }
+.doc-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 20px; font-size: 12px; background: var(--surface-2); border: 1px solid var(--line-2); white-space: nowrap; color: var(--text); text-decoration: none; }
+.doc-chip:hover { border-color: var(--primary); color: var(--primary); }
+
+/* ---------- hardware ---------- */
+.hw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.hw { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 10px; background: color-mix(in srgb, var(--c) 5%, var(--surface)); }
+.hw .hw-ic { font-size: 26px; line-height: 1; }
+.hw .k { font-size: 12px; color: var(--text-3); font-weight: 550; margin-bottom: 3px; }
+.hw .v { font-weight: 600; line-height: 1.45; }
+.so-ic { margin-left: 6px; font-size: 13px; cursor: default; }
+
+/* ---------- inicio ---------- */
+.saludo-ic { display: inline-block; margin-left: 4px; }
+.reloj { margin-left: 10px; padding: 2px 9px; border-radius: 20px; background: var(--surface-2); border: 1px solid var(--line-2); font-variant-numeric: tabular-nums; color: var(--text-2); }

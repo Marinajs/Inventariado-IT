@@ -3,6 +3,16 @@
 Numeración `MAYOR.MENOR.PARCHE`: parche para arreglos, menor para funciones nuevas, mayor para cambios incompatibles.
 El apartado de cada versión es lo que verán los usuarios en «Ayuda → Acerca de».
 
+## 2.8.0 (2026-12-25)
+
+- Impresoras: pestaña nueva, debajo de Préstamos, con su permiso propio. Muestra cada impresora con su departamento, marca y modelo, IP (al pincharla se abre su página de configuración), color o B/N, sede, proveedor y estado. Su ficha lleva el contrato, otros documentos y el historial.
+- Impresoras: arriba se ven las sedes y el servidor donde están instalados sus drivers (se indican en Ajustes → Impresoras), con la ruta para copiarla.
+- Impresoras: un punto verde o rojo dice si la impresora responde en la red. El servidor lo comprueba cada 5 minutos; con «🔄 Comprobar red» se comprueba al momento. Las que no responden y los contratos (renting) que terminan salen en los avisos de Inicio.
+- Impresoras: botón «📊 Excel» para exportar o importar. Las busca también el buscador de arriba, por nombre, IP o departamento, y salen en la ficha de su proveedor.
+- Activos: pestaña «🧩 Hardware» en ordenadores, portátiles, móviles, tablets y servidores: sistema operativo y versión, procesador, memoria RAM y uno o varios discos (SSD, M.2, HDD…). En la lista sale el icono del sistema junto al nombre. Los sistemas operativos se mantienen en Ajustes → Desplegables. Se exporta y se importa en Excel.
+- Proveedor: la columna «Factura» de los dispositivos comprados pasa a ser «Documentos». Muestra todos los documentos del equipo (factura, garantía, contrato…) con su icono; el nombre sale al pasar el ratón por encima.
+- Inicio: «Buenos días ☀️» (de 6:00 a 12:59), «Buenas tardes ⛅» (de 13:00 a 19:59) y «Buenas noches 🌙» (de 20:00 a 5:59), con la hora al lado de la fecha.
+
 ## 2.7.0 (2026-12-24)
 
 - Activos: pinchando en el estado de un equipo en la lista se abre directamente «Cambiar estado».

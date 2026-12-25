@@ -44,6 +44,8 @@ export function render(el) {
 
     ${panelSim()}
 
+    ${panelImpresoras()}
+
     ${D.op.rol === 'superadmin' ? `<div class="panel"><div class="ph"><h3>🔑 Quién entra en la app</h3><button class="btn sm right" id="n-acc">＋ Dar acceso…</button></div><div class="pb lista">
       ${accesos.map(p => { const [rl, rc] = ROL[p.rol] || [p.rol, '#6b7280']; return `<div class="item click" data-p="${p.id}" title="Cambiar su acceso y permisos">${avatar(p)}<div class="grow"><b>${esc(nomPersona(p))}</b><div class="small muted">${p.origen === 'ad' ? `Directorio Activo «${esc(p.ad_sam || '')}»${p.permisos_manual ? ' · permisos a mano' : ' · por grupos'}` : `Usuario local «${esc(p.login)}»`}${p.activo ? '' : ' · de baja (no puede entrar)'}</div></div><span class="badge" style="background:${rc}1c;color:${rc}">${esc(rl)}</span>${p.rol !== 'superadmin' ? `<span class="small muted">${JSON.parse(p.permisos || '[]').length} permisos</span>` : ''}</div>`; }).join('')}
       <p class="small muted">Pulsa en una persona para cambiar su rol, sus permisos o su contraseña. Solo el Súper Admin da y cambia accesos. Se puede dar acceso a mano (usuario local) o por los grupos del Directorio Activo.</p></div></div>` : ''}
@@ -74,6 +76,7 @@ export function render(el) {
   pintarCats($('#cats', el));
   $('#n-cat', el).onclick = () => formCat();
   activarDesplegables(el);
+  activarImpresoras(el);
   $('#g-sim', el).onclick = async () => {
     const v = leerForm($('#f-sim', el));
     if (v.sim_total !== null && (v.sim_total < 0 || !Number.isInteger(v.sim_total))) return toast('El número de tarjetas debe ser un entero', 'error');
@@ -138,18 +141,20 @@ function panelSim() {
 let listaSel = 'documento';
 const USOS = {
   documento: (v) => (D.t.adjuntos || []).filter(a => a.tipo === v).length,
-  marca: (v) => (D.t.activos || []).filter(a => a.marca === v).length,
+  marca: (v) => (D.t.activos || []).filter(a => a.marca === v).length + (D.t.impresoras || []).filter(x => x.marca === v).length,
   ubicacion: (v) => (D.t.activos || []).filter(a => a.ubicacion === v).length + (D.t.personas || []).filter(p => p.ubicacion === v).length,
-  departamento: (v) => (D.t.personas || []).filter(p => p.departamento === v).length,
+  departamento: (v) => (D.t.personas || []).filter(p => p.departamento === v).length + (D.t.impresoras || []).filter(x => x.departamento === v).length,
   cargo: (v) => (D.t.personas || []).filter(p => p.cargo === v).length,
+  so: (v) => (D.t.activos || []).filter(a => a.so === v).length,
 };
 /** Valores escritos en las fichas (a mano, del Directorio Activo o de un Excel) que aún no están en la lista. */
 const EN_USO = {
   documento: () => (D.t.adjuntos || []).map(a => a.tipo),
-  marca: () => (D.t.activos || []).map(a => a.marca),
+  marca: () => [...(D.t.activos || []).map(a => a.marca), ...(D.t.impresoras || []).map(x => x.marca)],
   ubicacion: () => [...(D.t.activos || []).map(a => a.ubicacion), ...(D.t.personas || []).map(p => p.ubicacion)],
   departamento: () => (D.t.personas || []).map(p => p.departamento),
   cargo: () => (D.t.personas || []).map(p => p.cargo),
+  so: () => (D.t.activos || []).map(a => a.so),
 };
 export function fueraDeLista(lista) {
   const hay = new Set(opciones(lista).map(v => v.toLowerCase())), vistos = new Map();
@@ -164,7 +169,8 @@ export async function añadirALista(lista, valores) {
 }
 const AYUDA_LISTA = {
   documento: 'Tipo que se elige al adjuntar un documento a un activo, una ficha, un proveedor o una línea.',
-  marca: 'Desplegable «Marca» de los activos. También se puede añadir una nueva desde el propio formulario con «＋ Añadir otra…».',
+  marca: 'Desplegable «Marca» de los activos y de las impresoras. También se puede añadir una nueva desde el propio formulario con «＋ Añadir otra…».',
+  so: 'Desplegable «Sistema operativo» de la pestaña Hardware de los activos (ordenadores, móviles, tablets…). El icono sale solo por el nombre: Windows 🪟, macOS 🍎, Android 🤖, iOS 📱, Linux 🐧.',
   ubicacion: 'Desplegable «Ubicación» de los activos y de las fichas de usuario: sedes, plantas, salas…',
   departamento: 'Desplegable «Departamento» de las fichas de usuario. Las cuentas del Directorio Activo traen el suyo: si no está en la lista, se conserva y sale aviso aquí abajo.',
   cargo: 'Desplegable «Cargo» de las fichas de usuario.',
@@ -237,4 +243,30 @@ function formCat(id = null) {
   const btn = m.body.querySelector('#ic-btn');
   btn.onclick = async () => poner(await elegirIcono(btn));
   m.body.querySelector('#ic-otro').addEventListener('input', (e) => poner(e.target.value.trim()));
+}
+
+// ================= impresoras =================
+
+/** Sedes y el servidor donde están instalados los drivers de sus impresoras. */
+function panelImpresoras() {
+  let ss = [];
+  try { ss = JSON.parse(D.cfg.impresoras_sedes || '[]'); } catch { ss = []; }
+  if (!ss.length) ss = [{ sede: '', servidor: '' }];
+  const fila = (s) => `<div class="row sede-fila" style="gap:8px;margin-bottom:6px"><input type="text" class="s-sede" placeholder="Sede (p. ej. Oficinas)" value="${esc(s.sede || '')}" style="width:170px"><input type="text" class="s-srv mono grow" placeholder="\\\\servidor-de-impresion" value="${esc(s.servidor || '')}"><button type="button" class="btn ico sm" data-quitar-sede title="Quitar">✕</button></div>`;
+  return `<div class="panel"><div class="ph"><h3>🖨️ Impresoras</h3></div><div class="pb">
+    <div class="small muted" style="margin-bottom:8px">Sedes y servidor de impresión donde están instalados sus drivers. Sale en la pestaña Impresoras y en cada ficha, con la ruta para copiarla.</div>
+    <div id="sedes">${ss.map(fila).join('')}</div>
+    <div class="row" style="margin-top:8px"><button type="button" class="btn sm" id="n-sede">＋ Sede</button><button class="btn pri right" id="g-sedes">Guardar</button></div>
+    <template id="t-sede">${fila({})}</template></div></div>`;
+}
+function activarImpresoras(el) {
+  const caja = $('#sedes', el); if (!caja) return;
+  $('#n-sede', el).onclick = () => caja.insertAdjacentHTML('beforeend', $('#t-sede', el).innerHTML);
+  on(el, '[data-quitar-sede]', 'click', (e, b) => b.closest('.sede-fila').remove());
+  $('#g-sedes', el).onclick = async () => {
+    const ss = $$('.sede-fila', caja).map(f => ({ sede: f.querySelector('.s-sede').value.trim(), servidor: f.querySelector('.s-srv').value.trim() })).filter(s => s.sede || s.servidor);
+    if (ss.some(s => !s.sede)) return toast('Pon el nombre de la sede en cada fila', 'error');
+    if (new Set(ss.map(s => s.sede.toLowerCase())).size < ss.length) return toast('Hay una sede repetida', 'error');
+    await guardar({ impresoras_sedes: JSON.stringify(ss) });
+  };
 }

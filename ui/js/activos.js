@@ -6,7 +6,8 @@ import {
 } from './core.js';
 import { tabAdjuntos, tabHistorial, dialogoAsignar, dialogoEstado, pestañas, adjuntosDe } from './comunes.js';
 import { hojaEntrega } from './hoja.js';
-import { opcionesFacturas, enlaceFactura, abrirFactura, dialogoFactura, docsDeActivo } from './facturas.js';
+import { opcionesFacturas, enlaceFactura, abrirFactura, dialogoFactura, docsDeActivo, iconoDoc, tipoCorto } from './facturas.js';
+import { hardwareHTML, hardwareForm, activarHardwareForm, llevaHardware, marcaSO, textoSO, textoDiscos } from './hardware.js';
 
 const F = { cat: new Set(), est: new Set(), pre: false, q: '', vista: localStorage.vistaActivos || 'tabla', orden: { k: 'codigo', dir: -1 }, sel: new Set() };
 
@@ -58,7 +59,7 @@ function visibles() {
     (!F.cat.size || F.cat.has(a.categoria_id || 0)) &&
     (!F.est.size || F.est.has(a.estado)) &&
     (!F.pre || a.prestamo) &&
-    (!t || norm([a.nombre, a.serial, a.codigo, a.marca, a.modelo, a.ticket, a.ubicacion, nomPersona(persona(a.persona_id)), extras(a.extras).map(x => x.v).join(' '), simsDeActivo(a.id).map(s => s.numero).join(' ')].join(' ')).includes(t)));
+    (!t || norm([a.nombre, a.serial, a.codigo, a.marca, a.modelo, a.ticket, a.ubicacion, textoSO(a), a.cpu, a.ram, textoDiscos(a), nomPersona(persona(a.persona_id)), extras(a.extras).map(x => x.v).join(' '), simsDeActivo(a.id).map(s => s.numero).join(' ')].join(' ')).includes(t)));
 }
 
 function pintarLista(el) {
@@ -87,7 +88,7 @@ function pintarLista(el) {
       const c = cat(a.categoria_id), p = persona(a.persona_id);
       return `<div class="card" data-id="${a.id}"><span class="franja" style="background:${estado(a.estado).c}"></span>
         <div class="foto">${a.foto ? `<img src="${fotoURL(a.foto)}" loading="lazy">` : c.icono || '📦'}</div>
-        <div class="cb"><div class="row"><b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.nombre)}</b><span class="small muted">${esc(a.codigo || '')}</span></div>
+        <div class="cb"><div class="row"><b class="grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.nombre)}</b>${marcaSO(a)}<span class="small muted">${esc(a.codigo || '')}</span></div>
         <div class="small muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}${a.serial ? ' · S/N ' + esc(a.serial) : ''}</div>
         <div class="row wrap"><span data-est class="est-clic">${badgeEstado(a.estado)}</span> ${tagCat(a.categoria_id)}${a.prestamo ? ' <span class="tag" title="Equipo de préstamo">🔁 PRE</span>' : ''}</div>
         ${p ? `<div class="row small">${avatar(p)} ${esc(nomPersona(p))}</div>` : ''}</div></div>`;
@@ -98,7 +99,7 @@ function pintarLista(el) {
       <tbody>${vs.map(a => {
         const p = persona(a.persona_id);
         return `<tr data-id="${a.id}" class="${F.sel.has(a.id) ? 'sel' : ''}"><td><input type="checkbox" data-sel="${a.id}" ${F.sel.has(a.id) ? 'checked' : ''}></td><td>${miniatura(a)}</td>
-        <td class="mono">${esc(a.codigo || '')}</td><td><b>${esc(a.nombre)}</b><div class="small muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}</div></td>
+        <td class="mono">${esc(a.codigo || '')}</td><td><b>${esc(a.nombre)}</b>${marcaSO(a)}<div class="small muted">${esc([a.marca, a.modelo].filter(Boolean).join(' '))}</div></td>
         <td>${tagCat(a.categoria_id)}</td><td class="mono">${esc(a.serial || '')}</td><td><div class="row" style="gap:4px"><span data-est class="est-clic" title="${puede('asignar') ? 'Cambiar el estado' : ''}">${badgeEstado(a.estado)}</span>${a.prestamo ? '<span class="tag" title="Equipo de préstamo">🔁 PRE</span>' : ''}</div></td>
         <td>${p ? `<div class="row">${avatar(p)}<span>${esc(nomPersona(p))}</span></div>` : '<span class="muted">—</span>'}</td>
         <td>${ticketHTML(a.ticket)}</td><td class="small muted">${fecha(a.fecha_alta)}</td></tr>`;
@@ -163,7 +164,7 @@ export function abrirActivo(id, tabInicial) {
     const datos = [
       ['Código', a.codigo && `<span class="mono">${esc(a.codigo)}</span>`], ['Categoría', a.categoria_id && tagCat(a.categoria_id)], ['Marca', esc(a.marca)], ['Modelo', esc(a.modelo)],
       ['Nº de serie', a.serial && `<span class="mono">${esc(a.serial)}</span>`], ['Ubicación', esc(a.ubicacion)], ['Fecha de alta', fecha(a.fecha_alta)], ['Ticket Freshdesk', ticketHTML(a.ticket)],
-      ['Proveedor', pr && `<a data-prov="${pr.id}">${esc(pr.nombre)}</a>`], ['Factura', enlaceFactura(a)], ...docsDeActivo(a.id).map(d => [esc(d.tipo || 'Documento'), `<a data-factura="${d.id}" title="Abrir el documento">📄 ${esc(d.nombre)}</a>`]), ['Fecha de compra', fecha(a.fecha_compra)], ['Precio', euros(a.precio)], ['Garantía hasta', garantia],
+      ['Proveedor', pr && `<a data-prov="${pr.id}">${esc(pr.nombre)}</a>`], ['Factura', enlaceFactura(a)], ...docsDeActivo(a.id).map(d => [esc(tipoCorto(d)), `<a data-factura="${d.id}" title="Abrir el documento">${iconoDoc(d)} ${esc(d.nombre)}</a>`]), ['Fecha de compra', fecha(a.fecha_compra)], ['Precio', euros(a.precio)], ['Garantía hasta', garantia],
       ...extras(a.extras).filter(x => x.v).map(x => [esc(x.l || 'Dato'), esc(x.v)]),
     ].filter(d => d[1]);
     const prestamos = (D.t.prestamos || []).filter(x => x.activo_id === id);
@@ -187,6 +188,7 @@ export function abrirActivo(id, tabInicial) {
       <div id="tabs"></div>`;
     const tabs = [
       { k: 'datos', l: 'Detalles', pintar: (el) => { el.innerHTML = `<div class="datos">${datos.map(d => `<div class="dato"><div class="k">${d[0]}</div><div class="v">${d[1]}</div></div>`).join('')}${a.notas ? `<div class="dato ancho"><div class="k">Notas</div><div class="v" style="white-space:pre-wrap">${esc(a.notas)}</div></div>` : ''}</div>`; } },
+      ...(llevaHardware(a) ? [{ k: 'hw', l: '🧩 Hardware', pintar: (el) => { el.innerHTML = hardwareHTML(a, puede('activos_crear')); } }] : []),
       { k: 'adj', l: 'Documentos', n: adjuntosDe('activo', id).length || '', pintar: (el) => tabAdjuntos(el, 'activo', id, () => pintar()) },
       { k: 'hist', l: 'Historial', pintar: (el) => tabHistorial(el, { activoId: id }) },
     ];
@@ -232,6 +234,7 @@ export function formActivo(id = null, plantilla = null, alGuardar = null) {
     { t: 'grupo', l: 'Identificación' },
     { n: 'nombre', l: 'Nombre del dispositivo', req: true, c: 'c2', ph: 'Ej.: Portátil Dell Latitude 5440' }, { n: 'categoria_id', l: 'Tipo', t: 'categoria' }, { n: 'codigo', l: 'Código interno', ph: 'Automático' },
     { n: 'marca', l: 'Marca', t: 'lista', lista: 'marca', vacia: '— Sin marca —' }, { n: 'modelo', l: 'Modelo' }, { n: 'serial', l: 'Nº de serie (S/N)', c: 'c2' },
+    { t: 'html', c: 'c4', html: hardwareForm(a) },
     { t: 'grupo', l: 'Estado y asignación' },
     { n: 'estado', l: 'Estado', t: 'select', op: ESTADOS.map(e => e.n) },
     ...(puede('asignar') ? [{ n: 'persona_id', l: 'Asignado a', t: 'persona' }] : []),
@@ -250,6 +253,7 @@ export function formActivo(id = null, plantilla = null, alGuardar = null) {
     botones: [{ t: 'Cancelar' }, ...(!id ? [{ t: 'Guardar y crear otro', fn: (mm) => guardar(mm, true) }] : []), { t: 'Guardar', cls: 'pri', fn: (mm) => guardar(mm, false) }],
   });
   const foto = activarFoto(m.body);
+  const leerDiscosForm = activarHardwareForm(m.body, a);
   // la factura es un documento del proveedor elegido
   const selProv = m.body.querySelector('[name=proveedor_id]'), selFac = m.body.querySelector('#fa-fac');
   selProv?.addEventListener('change', () => { selFac.innerHTML = opcionesFacturas(selProv.value, null); });
@@ -258,6 +262,7 @@ export function formActivo(id = null, plantilla = null, alGuardar = null) {
     const v = leerForm(mm.body, defs); if (!v) return false;
     v.extras = leerExtras(mm.body);
     if (selFac) v.factura_id = +selFac.value || null;
+    v.discos = leerDiscosForm();
     const f = await foto.subir();
     if (f !== undefined) v.foto = f; else if (!id && plantilla?.foto) v.foto = plantilla.foto;
     if (id) v.id = id;
@@ -268,7 +273,7 @@ export function formActivo(id = null, plantilla = null, alGuardar = null) {
     toast(id ? 'Activo guardado' : 'Activo creado');
     await acc.refrescar();
     alGuardar?.();
-    if (otro) { setTimeout(() => formActivo(null, { categoria_id: v.categoria_id, marca: v.marca, modelo: v.modelo, proveedor_id: v.proveedor_id, factura_id: v.factura_id, fecha_compra: v.fecha_compra, precio: v.precio, estado: 'Disponible', fecha_alta: v.fecha_alta, ticket: v.ticket, ubicacion: v.ubicacion, prestamo: v.prestamo }), 50); }
+    if (otro) { setTimeout(() => formActivo(null, { categoria_id: v.categoria_id, marca: v.marca, modelo: v.modelo, proveedor_id: v.proveedor_id, factura_id: v.factura_id, fecha_compra: v.fecha_compra, precio: v.precio, estado: 'Disponible', fecha_alta: v.fecha_alta, ticket: v.ticket, ubicacion: v.ubicacion, prestamo: v.prestamo, so: v.so, so_version: v.so_version, cpu: v.cpu, ram: v.ram, discos: v.discos }), 50); }
     else if (!id) setTimeout(() => abrirActivo(nid), 50);
   }
 }

@@ -10,14 +10,16 @@ import * as historico from './historico.js';
 import * as ajustes from './ajustes.js';
 import * as ayuda from './ayuda.js';
 import * as sims from './sims.js';
+import * as impresoras from './impresoras.js';
 
-const VISTAS = { inicio, activos, personas, prestamos, sims, finanzas, datos, historico, ajustes, ayuda };
+const VISTAS = { inicio, activos, personas, prestamos, sims, impresoras, finanzas, datos, historico, ajustes, ayuda };
 const NAVS = [
   { k: 'inicio', l: 'Inicio', i: '🏠', c: '#2f5bd3' },
   { k: 'activos', l: 'Activos', i: '💻', c: '#257de0' },
   { k: 'personas', l: 'Fichas de usuario', i: '👥', c: '#00a888' },
   { k: 'sims', l: 'Tarjetas SIM', i: '📶', c: '#0ea5e9', ok: () => puede('sims') },
   { k: 'prestamos', l: 'Préstamos', i: '🔁', c: '#6a4ce2', ok: () => puede('prestamos') },
+  { k: 'impresoras', l: 'Impresoras', i: '🖨️', c: '#0d9488', ok: () => puede('impresoras') },
   { k: 'finanzas', l: 'Gestión financiera', i: '💶', c: '#d28e05', ok: () => puede('finanzas') || puede('licencias') },
   { k: 'datos', l: 'Datos', i: '📊', c: '#f47230', ok: () => puede('datos') || puede('exportar') || puede('importar') },
   { k: 'historico', l: 'Histórico', i: '🕘', c: '#e24d8b', ok: () => puede('historico') },
@@ -260,16 +262,19 @@ function buscar() {
   const ps = (D.t.personas || []).filter(p => norm([p.nombre, p.apellidos, p.usuario, p.email, p.departamento].join(' ')).includes(t)).slice(0, 6);
   const cifras = t.replace(/\D/g, '');
   const ss = (D.t.sims || []).filter(s => (cifras.length >= 3 && String(s.numero || '').replace(/\D/g, '').includes(cifras)) || norm(s.icc).includes(t)).slice(0, 5);
+  const is = (D.t.impresoras || []).filter(x => norm([x.nombre, x.departamento, x.ip, x.modelo, x.serial, x.cola].join(' ')).includes(t)).slice(0, 5);
   const items = [
     ...ss.map(s => { const a = D.ix.activos.get(s.activo_id), p = D.ix.personas.get(s.activo_id ? a?.persona_id : s.persona_id); return `<div class="res" data-s="${s.id}"><span class="thumb">📶</span><div class="grow"><b>${esc(telefono(s.numero))}</b><div class="small muted">${a ? esc(a.nombre) : 'Sin equipo'}${p ? ' · ' + esc(nomPersona(p)) : ''}</div></div><span class="tag">Línea SIM</span></div>`; }),
     ...as.map(a => `<div class="res" data-a="${a.id}">${miniatura(a)}<div class="grow"><div><b>${esc(a.nombre)}</b> <span class="muted small">${esc(a.codigo || '')}</span></div><div class="small muted">${a.serial ? 'S/N ' + esc(a.serial) : ''} ${a.persona_id ? '· ' + esc(nomPersona(D.ix.personas.get(a.persona_id))) : ''}</div></div>${badgeEstado(a.estado)}</div>`),
     ...ps.map(p => `<div class="res" data-p="${p.id}">${avatar(p)}<div class="grow"><b>${esc(nomPersona(p))}</b><div class="small muted">${esc(p.usuario || '')} ${p.departamento ? '· ' + esc(p.departamento) : ''}</div></div>${p.activo ? '' : '<span class="tag">Baja</span>'}</div>`),
+    ...is.map(x => `<div class="res" data-i="${x.id}"><span class="thumb">🖨️</span><div class="grow"><b>${esc(x.nombre)}</b><div class="small muted">${esc([x.departamento, x.ip].filter(Boolean).join(' · '))}</div></div><span class="tag">Impresora</span></div>`),
   ];
   // con varios resultados, la lista completa se ve filtrada en su pestaña
   const verEn = (k, l, i) => `<div class="res" data-ver="${k}" data-q="${esc(q.value.trim())}"><span class="thumb">${i}</span><div class="grow"><b>Ver todo lo que coincide en ${l}</b><div class="small muted">La lista se filtra con «${esc(q.value.trim())}»</div></div></div>`;
   if (as.length > 1) items.push(verEn('activos', 'Activos', '💻'));
   if (ps.length > 1) items.push(verEn('personas', 'Fichas de usuario', '👥'));
   if (ss.length > 1) items.push(verEn('sims', 'Tarjetas SIM', '📶'));
+  if (is.length > 1) items.push(verEn('impresoras', 'Impresoras', '🖨️'));
   res.innerHTML = items.length ? items.join('') : '<div class="muted" style="padding:10px">Sin resultados</div>';
   sel = 0; marcar();
   res.classList.remove('hidden');
@@ -279,7 +284,7 @@ function elegir(r) {
   if (!r) return;
   res.classList.add('hidden'); q.value = '';
   if (r.dataset.ver) { acc.ir(r.dataset.ver, { q: r.dataset.q }); return; }
-  if (r.dataset.a) acc.abrirActivo(+r.dataset.a); else if (r.dataset.s) acc.abrirSim(+r.dataset.s); else acc.abrirPersona(+r.dataset.p);
+  if (r.dataset.a) acc.abrirActivo(+r.dataset.a); else if (r.dataset.i) acc.abrirImpresora(+r.dataset.i); else if (r.dataset.s) acc.abrirSim(+r.dataset.s); else acc.abrirPersona(+r.dataset.p);
 }
 q.addEventListener('input', buscar);
 q.addEventListener('focus', buscar);
