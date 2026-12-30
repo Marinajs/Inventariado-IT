@@ -53,6 +53,7 @@ Cada persona ve solo las pestañas para las que tiene permiso. El buscador de ar
 
 - Cada impresora lleva su departamento o zona, marca, modelo, nº de serie, tipo (multifunción, láser…), si imprime en **color o B/N**, su **IP**, la **sede** y el nombre con el que está compartida en el servidor de impresión.
 - Pinchando en la IP se abre en el navegador su página de configuración.
+- Para localizar una enseguida, arriba se filtra por **departamento** y por **sede** (la lista sale ordenada por departamento).
 - **Drivers**: en **Ajustes → Impresoras** se indica cada sede con su servidor de impresión (p. ej. `\\servidor`). La pestaña lo muestra arriba, y cada ficha da la ruta completa (`\\servidor\nombre`) con 📋 para copiarla. Pegada en Ejecutar (Win+R), instala la impresora.
 - **¿Responde?** El punto verde o rojo dice si la impresora contesta en la red. El servidor lo comprueba solo cada 5 minutos (por los puertos de impresión y de su página web: no hace falta ping). **🔄 Comprobar red** lo hace al momento. Si una impresora activa no responde, sale un aviso en Inicio.
 - **Contrato**: proveedor, si es de renting, cuota al mes y fin de contrato. En los 60 días antes de que termine, sale un aviso en Inicio. El contrato y otros documentos se adjuntan en su ficha. Las impresoras salen también en la ficha de su proveedor.
@@ -98,6 +99,8 @@ Desde la ficha del usuario («✍️ Hoja de entrega», «Hoja de devolución»)
 Marca la casilla «Equipo de préstamo» en el activo (o selecciona varios en la lista y pulsa «🔁 De préstamo…»). Llevan la etiqueta **PRE**, tienen su filtro en Activos y son los únicos que aparecen al crear un préstamo; la casilla «Mostrar también los demás equipos Disponibles» permite prestar otro en un caso puntual.
 
 En el calendario cada préstamo sale como «Usuario · Equipo». Al crear un préstamo se ofrece firmar la **hoja de préstamo** (equipo, fechas, motivo, observaciones y condiciones, que se cambian en Ajustes → Empresa); también está en la ficha del préstamo. Las hojas firmadas se van guardando en **Préstamos**, en el apartado «Hojas de préstamo firmadas» arriba a la derecha, y en los documentos del usuario y del equipo. Los apartados de la derecha se pueden plegar.
+
+En el calendario, un préstamo que se ha pasado de fecha sale en **verde** los días previstos y en **rojo** los días de retraso, con «⏰ N días tarde».
 
 Avisos por correo: el **mismo día de la devolución** se manda un recordatorio, y si pasa el día sin devolverse, un aviso de préstamo vencido cada día. Van a IT (Ajustes → Correo) y, si está marcado «avisar también al usuario», a él. Si se amplía el plazo, vuelven a empezar.
 

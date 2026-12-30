@@ -3,6 +3,11 @@
 Numeración `MAYOR.MENOR.PARCHE`: parche para arreglos, menor para funciones nuevas, mayor para cambios incompatibles.
 El apartado de cada versión es lo que verán los usuarios en «Ayuda → Acerca de».
 
+## 2.8.1 (2026-12-30)
+
+- Préstamos: si un equipo se devuelve tarde (o aún no se ha devuelto), su barra del calendario sale en verde los días previstos y en rojo los días de retraso, con «⏰ N días tarde». El retraso también se ve en la lista de vencidos.
+- Impresoras: nuevo filtro por departamento, junto al de sede, para localizar enseguida la impresora de cada departamento.
+
 ## 2.8.0 (2026-12-25)
 
 - Impresoras: pestaña nueva, debajo de Préstamos, con su permiso propio. Muestra cada impresora con su departamento, marca y modelo, IP (al pincharla se abre su página de configuración), color o B/N, sede, proveedor y estado. Su ficha lleva el contrato, otros documentos y el historial.

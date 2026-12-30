@@ -43,7 +43,7 @@ export function render(el) {
   pintarCalendario($('#cal', el));
   const bloque = (clave, tit, color, lista) => lista.length ? plegable('pre-' + clave, `<span class="dot" style="background:${color}"></span><h3>${tit}</h3>`, `<div class="lista">${lista.map(p => {
     const a = activo(p.activo_id), u = persona(p.persona_id);
-    return `<div class="item click" data-p="${p.id}" style="border-left:4px solid ${colorPrest(p)}">${avatar(u)}<div class="grow" style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a?.nombre || 'Equipo borrado')}</b><div class="small muted">${esc(nomPersona(u))} · ${fecha(p.desde)} → ${fecha(p.hasta)}</div>${conflicto(p) ? '<div class="small" style="color:var(--bad)">⚠ El equipo no está Disponible</div>' : ''}</div>${hojasDe(p.id).length ? '<span title="Hoja de préstamo firmada">📝</span>' : ''}</div>`;
+    return `<div class="item click" data-p="${p.id}" style="border-left:4px solid ${colorPrest(p)}">${avatar(u)}<div class="grow" style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a?.nombre || 'Equipo borrado')}</b><div class="small muted">${esc(nomPersona(u))} · ${fecha(p.desde)} → ${fecha(p.hasta)}${vencido(p) ? ` · <b style="color:var(--bad)">⏰ ${diasEntre(p.hasta, D.hoy)} ${diasEntre(p.hasta, D.hoy) === 1 ? 'día' : 'días'} tarde</b>` : ''}</div>${conflicto(p) ? '<div class="small" style="color:var(--bad)">⚠ El equipo no está Disponible</div>' : ''}</div>${hojasDe(p.id).length ? '<span title="Hoja de préstamo firmada">📝</span>' : ''}</div>`;
   }).join('')}</div>`, { extra: `<span class="small muted">${lista.length}</span>` }) : '';
   const devueltos = ps.filter(p => p.estado === 'devuelto').sort((a, b) => (b.devuelto || '').localeCompare(a.devuelto || '')).slice(0, 6);
   // hojas de préstamo firmadas: se van guardando aquí, la más reciente arriba
@@ -97,8 +97,16 @@ function pintarCalendario(cal) {
     for (const s of segs) {
       const col = diasEntre(ws, s.a) + 1, span = diasEntre(s.a, s.b) + 1, a = activo(s.p.activo_id), u = persona(s.p.persona_id);
       const cls = [s.p.estado, vencido(s.p) ? 'vencido' : '', s.p.desde < ws ? 'cont-izq' : '', fin(s.p) > we ? 'cont-der' : ''].join(' ');
-      const tip = `<b>${esc(a?.nombre || 'Equipo borrado')}</b>${a?.serial ? '<br>S/N ' + esc(a.serial) : ''}<br>👤 ${esc(nomPersona(u))}<br>${fecha(s.p.desde)} → ${fecha(s.p.hasta)}<br>${esc(s.p.motivo || '')}<br>${etiqueta(s.p)[0]}`;
-      fila += `<div class="barra ${cls}" data-p="${s.p.id}" data-tip="${esc(tip)}" style="grid-row:${s.c + 2};grid-column:${col} / span ${span};background:${colorPrest(s.p)}">${esc(corto(u))} · ${esc(a?.nombre || '¿?')}</div>`;
+      // si se devuelve (o aún no se ha devuelto) después de lo previsto: verde lo programado, rojo los días de retraso
+      const f = fin(s.p), tarde = s.p.hasta < f, retraso = tarde ? diasEntre(s.p.hasta, f) : 0;
+      let fondo = colorPrest(s.p), extra = '';
+      if (tarde) {
+        const ok = s.a <= s.p.hasta ? Math.min(diasEntre(s.a, s.p.hasta) + 1, span) : 0, pc = (ok / span * 100).toFixed(2);
+        fondo = ok >= span ? 'var(--ok)' : ok ? `linear-gradient(90deg, var(--ok) 0 ${pc}%, var(--bad) ${pc}% 100%)` : 'var(--bad)';
+        if (s.b === f) extra = ` · ⏰ ${retraso} ${retraso === 1 ? 'día' : 'días'} tarde`;
+      }
+      const tip = `<b>${esc(a?.nombre || 'Equipo borrado')}</b>${a?.serial ? '<br>S/N ' + esc(a.serial) : ''}<br>👤 ${esc(nomPersona(u))}<br>${fecha(s.p.desde)} → ${fecha(s.p.hasta)}<br>${esc(s.p.motivo || '')}<br>${etiqueta(s.p)[0]}${retraso ? `<br><span style="color:#ff8a8a">⏰ ${retraso} ${retraso === 1 ? 'día' : 'días'} de retraso</span>` : ''}`;
+      fila += `<div class="barra ${cls}${tarde ? ' tarde' : ''}" data-p="${s.p.id}" data-tip="${esc(tip)}" style="grid-row:${s.c + 2};grid-column:${col} / span ${span};background:${fondo}">${esc(corto(u))} · ${esc(a?.nombre || '¿?')}${extra}</div>`;
     }
     html += `<div class="semana" style="min-height:${Math.max(108, 34 + carriles.length * 26)}px">${fila}</div>`;
   }

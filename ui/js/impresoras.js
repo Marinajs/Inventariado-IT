@@ -5,7 +5,7 @@ import {
 } from './core.js';
 import { tabAdjuntos, tabHistorial, pestañas, adjuntosDe } from './comunes.js';
 
-const F = { q: '', modo: 'todas', sede: '', orden: { k: 'departamento', dir: 1 } };
+const F = { q: '', modo: 'todas', sede: '', dpto: '', orden: { k: 'departamento', dir: 1 } };
 export const TIPOS = ['Multifunción', 'Láser', 'Tinta', 'Etiquetas', 'Plotter', 'Otra'];
 export const ESTADOS_IMP = [
   { n: 'Activa', c: '#0a9e62', i: '✅' },
@@ -53,14 +53,14 @@ export function filaImpresora(x) {
 
 export function render(el, arg) {
   // desde la búsqueda de arriba: «Ver todo lo que coincide en Impresoras»
-  if (arg && 'q' in arg) { F.q = arg.q; F.modo = 'todas'; F.sede = ''; delete arg.q; }
+  if (arg && 'q' in arg) { F.q = arg.q; F.modo = 'todas'; F.sede = ''; F.dpto = ''; delete arg.q; }
   if (arg?.modo) { F.modo = arg.modo; delete arg.modo; }
   el.innerHTML = `<div class="cabecera"><div><h1>Impresoras</h1><div class="sub">Dónde está cada una y en qué servidor están sus drivers. Pincha en la IP para abrir su configuración.</div></div>
     <div class="right row"><button class="btn" id="fi-red" title="Ver ahora cuáles responden (el servidor lo comprueba solo cada 5 minutos)">🔄 Comprobar red</button>
       ${puede('exportar') || puede('importar') ? '<button class="btn" id="fi-excel" title="Exportar las impresoras o importarlas">📊 Excel</button>' : ''}
       <button class="btn pri" id="nueva">＋ Nueva impresora</button></div></div>
     <div id="fi-kpis"></div>
-    <div class="row" style="align-items:flex-start;gap:12px"><div class="chips grow" id="fi-modo"></div><select id="fi-s" style="width:200px;flex:none" title="Sede"></select></div><div id="lista"></div>`;
+    <div class="row" style="align-items:flex-start;gap:12px"><div class="chips grow" id="fi-modo"></div><select id="fi-d" style="width:240px;flex:none" title="Departamento: dónde está cada impresora"></select><select id="fi-s" style="width:200px;flex:none" title="Sede"></select></div><div id="lista"></div>`;
   on(el, '[data-fq]', 'click', () => { F.q = ''; pintar(el); });
   $('#fi-excel', el)?.addEventListener('click', () => modal({ titulo: '📊 Impresoras en Excel', ancho: 460, cuerpo: '<p style="margin-top:0">Saca todas las impresoras a un Excel, o importa una lista (las que ya existen, por IP o nº de serie, se actualizan).</p>', botones: [{ t: 'Cancelar' }, ...(puede('exportar') ? [{ t: '⬇️ Exportar impresoras', fn: () => acc.ir('datos', { sub: 'exportar', ver: 'impresoras' }) }] : []), ...(puede('importar') ? [{ t: '⬆️ Importar impresoras', cls: 'pri', fn: () => acc.ir('datos', { sub: 'importar', ver: 'impresoras' }) }] : [])] }));
   $('#fi-red', el).onclick = async (e) => {
@@ -69,6 +69,7 @@ export function render(el, arg) {
     catch (er) { toast(er.message, 'error'); } finally { b.disabled = false; b.textContent = '🔄 Comprobar red'; }
   };
   $('#fi-s', el).addEventListener('change', (e) => { F.sede = e.target.value; pintar(el); });
+  $('#fi-d', el).addEventListener('change', (e) => { F.dpto = e.target.value; pintar(el); });
   $('#nueva', el).onclick = () => formImpresora();
   on(el, '[data-modo]', 'click', (e, c) => { F.modo = c.dataset.modo; pintar(el); });
   on(el, '[data-ir-ajustes]', 'click', () => acc.ir('ajustes'));
@@ -100,7 +101,10 @@ function pintar(el) {
   const ss = [...new Set([...sedes().map(s => s.sede), ...xs.map(x => x.sede).filter(Boolean)])];
   if (F.sede && F.sede !== '-' && !ss.includes(F.sede)) F.sede = '';
   $('#fi-s', el).innerHTML = `<option value="">📍 Todas las sedes</option>${ss.map(s => `<option ${F.sede === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}${xs.some(x => !x.sede) ? `<option value="-" ${F.sede === '-' ? 'selected' : ''}>Sin sede</option>` : ''}`;
-  let vs = xs.filter(x => filtro(x) && (!F.sede || (F.sede === '-' ? !x.sede : x.sede === F.sede)) && (!t || norm([x.nombre, x.departamento, x.marca, x.modelo, x.serial, x.ip, x.sede, x.cola, x.tipo, proveedor(x.proveedor_id)?.nombre, x.notas].join(' ')).includes(t)));
+  const ds = [...new Set(xs.map(x => x.departamento).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  if (F.dpto && F.dpto !== '-' && !ds.includes(F.dpto)) F.dpto = '';
+  $('#fi-d', el).innerHTML = `<option value="">🏢 Todos los departamentos</option>${ds.map(d => `<option value="${esc(d)}" ${F.dpto === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}${xs.some(x => !x.departamento) ? `<option value="-" ${F.dpto === '-' ? 'selected' : ''}>Sin departamento</option>` : ''}`;
+  let vs = xs.filter(x => filtro(x) && (!F.dpto || (F.dpto === '-' ? !x.departamento : x.departamento === F.dpto)) && (!F.sede || (F.sede === '-' ? !x.sede : x.sede === F.sede)) && (!t || norm([x.nombre, x.departamento, x.marca, x.modelo, x.serial, x.ip, x.sede, x.cola, x.tipo, proveedor(x.proveedor_id)?.nombre, x.notas].join(' ')).includes(t)));
   vs = ordenar(vs, F.orden, { red: x => x.estado === 'Baja' || !x.ip ? 3 : x.red_ok === 0 ? 0 : x.red_ok ? 2 : 1, impresora: x => x.nombre, ip: x => ipCorta(x.ip).split('.').map(n => n.padStart(3, '0')).join('.'), color: x => x.color ? 0 : 1, proveedor: x => proveedor(x.proveedor_id)?.nombre || '', docs: x => adjuntosDe('impresora', x.id).length });
   const L = $('#lista', el);
   if (!vs.length) { L.innerHTML = `<div class="vacio"><div class="e">🖨️</div>${xs.length ? 'Ninguna impresora coincide' : 'Todavía no hay impresoras. Da de alta la primera con «Nueva impresora».'}</div>`; return; }
